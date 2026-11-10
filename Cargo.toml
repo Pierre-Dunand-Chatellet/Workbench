@@ -1,0 +1,37 @@
+[package]
+name = "workbench"
+version = "2.0.0"
+edition = "2021"
+
+[[bin]]
+name = "Workbench"
+path = "src/main.rs"
+
+[dependencies]
+# clipboard : sans lui ni Ctrl+V dans les champs ni les boutons « Copier » ne marchent
+eframe = { version = "0.37", default-features = false, features = ["glow", "clipboard"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif"] }
+serde_json = "1"
+# boîtes « Ouvrir / Enregistrer / Choisir un dossier » natives : l'appli en ouvre sans arrêt,
+# la seconde d'attente d'un passage par PowerShell (comme dans Lanceur) se serait vue à chaque fois
+rfd = { version = "0.18", default-features = false }
+# deflate par zlib-rs (pur Rust) ; la feature « deflate » complète tirerait aussi zopfli, inutile ici
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# détourage : onnxruntime.dll chargée à l'exécution (livrée à côté du .exe), rien à lier à la compilation
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic", "std"] }
+qrcode = { version = "0.14", default-features = false }
+sha2 = "0.11"
+sha1 = "0.11"
+md-5 = "0.11"
+getrandom = "0.4"
+
+[build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
