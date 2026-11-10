@@ -269,7 +269,7 @@ def point_net(im, grille=9, taille=96):
     """Centre de la zone la plus contrastée de l'image, en fractions (0-1).
 
     L'aperçu de netteté montre un morceau à 100 % : cadré au centre, il pouvait tomber sur un
-    ciel ou un mur uni, où l'accentuation ne se voit pas du tout — et l'outil avait l'air de
+    ciel ou un mur uni, où l'accentuation ne se voit pas du tout, et l'outil avait l'air de
     ne rien faire. On vise donc là où il y a du détail à juger."""
     try:
         bords = im.convert("L").resize((taille, taille),
@@ -615,9 +615,9 @@ class Studio(TkinterDnD.Tk):
     def _occupe(self) -> bool:
         """La liste de fichiers ne doit pas bouger pendant un traitement: _afficher() ne peut
         pas reconstruire le panneau, et les reglages (self.cibles) restaient alors sur l'ancienne
-        liste — le clic suivant sur « Convertir » levait un KeyError, muet dans un .exe."""
+        liste, le clic suivant sur « Convertir » levait un KeyError, muet dans un .exe."""
         if self.occupe:
-            self._toast("Traitement en cours — patientez ou cliquez sur Annuler.")
+            self._toast("Traitement en cours, patientez ou cliquez sur Annuler.")
         return self.occupe
 
     def _ajouter(self, chemins, vers=None):
@@ -666,7 +666,7 @@ class Studio(TkinterDnD.Tk):
         ok, raison = COMPAT[cle]
         lot = [p for p in self.depot if ok(p)]
         if self.depot and not lot:
-            self._toast(f"{raison} — déposez autre chose ou effacez le dépôt.")
+            self._toast(f"{raison}, déposez autre chose ou effacez le dépôt.")
             return
         self.depot = []
         if not lot:
@@ -774,7 +774,7 @@ class Studio(TkinterDnD.Tk):
     def _afficher(self, outil):
         if self.occupe:
             if outil != self.outil:    # clic dans la barre laterale: dire pourquoi rien ne bouge
-                self._toast("Traitement en cours — patientez ou cliquez sur Annuler.")
+                self._toast("Traitement en cours, patientez ou cliquez sur Annuler.")
             return
         self.outil = outil
         self.gen += 1
@@ -1011,7 +1011,7 @@ class Studio(TkinterDnD.Tk):
                                    highlightthickness=1)
         self.cv_taille.pack(fill="x")
         # redessin seul: <Configure> appelait _maj_taille(), qui recalculait la taille depuis
-        # le curseur en % — un simple redimensionnement de fenetre effacait la valeur tapee
+        # le curseur en %, un simple redimensionnement de fenetre effacait la valeur tapee
         # (1234 x 300 redevenait 1230 x 984)
         self.cv_taille.bind("<Configure>", lambda _e: self._redessiner_taille())
 
@@ -1264,11 +1264,11 @@ class Studio(TkinterDnD.Tk):
     def _calculer_nettete(self, scale, force):
         """Aperçu à 100 % du FICHIER PRODUIT : on découpe dans l'image d'origine le morceau
         qui remplira exactement le cadre une fois agrandi × scale, puis on lui applique
-        affiner() — la fonction qu'utilise enhance(). Ce sont donc de vrais pixels de sortie.
+        affiner(), la fonction qu'utilise enhance(). Ce sont donc de vrais pixels de sortie.
 
         Une vignette de l'image entière ne pouvait pas dire la vérité : le rayon de
         l'UnsharpMask se compte en pixels, l'appliquer à 440 px de large donnait un résultat
-        sans rapport avec le fichier (écart RMS 5,6 — la taille de l'effet lui-même)."""
+        sans rapport avec le fichier (écart RMS 5,6, la taille de l'effet lui-même)."""
         im = self.src_nettete
         if im is None:
             return None, None
@@ -2185,7 +2185,7 @@ class Studio(TkinterDnD.Tk):
     # ---------------- divers
     def _exporter(self):
         # shutil.copy2 copie par blocs et garde les dates; write_bytes(read_bytes()) chargeait
-        # le fichier entier en memoire — une video de 4 Go partait en MemoryError
+        # le fichier entier en memoire, une video de 4 Go partait en MemoryError
         if not self.resultats:
             return
         if len(self.resultats) == 1:

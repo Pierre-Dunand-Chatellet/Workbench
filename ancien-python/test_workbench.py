@@ -372,7 +372,7 @@ def test_six_outils_s_affichent(tmpdir):
 
 def test_zip_depose_sortie_a_cote_du_zip(tmpdir):
     """Deposer un zip l'extrait dans %TEMP% : chemin_sortie() ecrivait alors le resultat dans
-    ce dossier temporaire, efface a la fermeture — le fichier converti disparaissait. Il
+    ce dossier temporaire, efface a la fermeture, le fichier converti disparaissait. Il
     doit aller dans « <dossier du zip>\\<nom>_workbench »."""
     tmp = pathlib.Path(tmpdir)
     photo = _image(tmp / "photo.png", "320x240")

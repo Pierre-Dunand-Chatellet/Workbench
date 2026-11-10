@@ -1,17 +1,18 @@
 # Workbench
 
-Application de bureau pour convertir, détourer, redimensionner et améliorer des images,
-des vidéos et des sons, extraire ou créer des archives zip et vérifier un dossier avec Windows Defender.
-100 % Python, interface Tkinter, moteur ffmpeg + Pillow.
+Application de bureau Windows : convertir, détourer, redimensionner et couper des images, des
+vidéos et des sons, extraire ou créer des archives zip, vérifier un dossier avec Windows
+Defender, fabriquer un QR code, tirer un mot de passe, calculer l'empreinte d'un fichier.
 
-Anciennement « ITools / Studio Multimédia » (renommée le 19/09/2026, dossier compris).
+Écrite en **Rust** (interface [egui](https://github.com/emilk/egui), moteur ffmpeg). La version 1
+était en Python / Tkinter : elle est rangée dans `ancien-python\` et n'évolue plus.
 
 ![Accueil de Workbench](docs/accueil.jpg)
 
 ## Télécharger
 
-**[Workbench pour Windows (.zip)](https://github.com/Pierre-Dunand-Chatellet/Workbench/releases/latest/download/Workbench-windows.zip)**
-— dézipper, puis lancer `Workbench.exe`. ffmpeg est inclus : rien d'autre à installer. Le modèle
+**[Workbench pour Windows (.zip)](https://github.com/Pierre-Dunand-Chatellet/Workbench/releases/latest/download/Workbench-windows.zip)** :
+dézipper, puis lancer `Workbench.exe`. ffmpeg est inclus : rien d'autre à installer. Le modèle
 de détourage (176 Mo) se télécharge au premier détourage. Windows peut afficher « Windows a
 protégé votre ordinateur » (exécutable non signé) : *Informations complémentaires → Exécuter
 quand même*.
@@ -19,60 +20,43 @@ quand même*.
 Le zip contient ffmpeg et ffprobe (build « full » de [gyan.dev](https://www.gyan.dev/ffmpeg/builds/)),
 sous licence GPL v3 : texte joint dans `ffmpeg\LICENSE.txt`, sources sur
 [ffmpeg.org](https://ffmpeg.org/download.html) et [github.com/FFmpeg/FFmpeg](https://github.com/FFmpeg/FFmpeg).
+Il contient aussi `onnxruntime.dll` (ONNX Runtime de Microsoft, licence MIT jointe).
 
-## Lancer depuis les sources
-
-```
-cd src
-pip install -r requirements.txt
-python Workbench.py
-```
-
-## Ce qu'il faut sur la machine
-
-| | |
-|---|---|
-| Python | 3.11 ou plus |
-| Paquets | `pip install -r src/requirements.txt` |
-| **ffmpeg** | dans le `PATH` pour lancer depuis les sources — **pas un paquet pip**. Le `.exe`, lui, l'embarque |
-| Windows Defender | facultatif : sans lui, l'analyse de sécurité ne fait que sa partie locale |
-
-Sans ffmpeg, les images continuent de marcher (Pillow), mais la vidéo et le son sont morts.
-Vérification : `ffmpeg -version`.
-
-`Workbench.py` se relance tout seul sur un autre interpréteur si celui qui le lance n'a pas
-Pillow et tkinterdnd2 (VS Code prend parfois un Python tout neuf).
-
-## Les six outils
+## Les neuf outils
 
 | Outil | Moteur | Remarques |
 |---|---|---|
-| Convertir | ffmpeg | image / vidéo / son. Les cibles proposées dépendent de la source : un GIF animé peut partir en mp4, une vidéo muette ne propose pas mp3 |
-| Enlever le fond | u2net via onnxruntime | 176 Mo téléchargés au premier usage, une seule fois |
-| Redimensionner | Pillow (image) · ffmpeg (vidéo, GIF animé) | Pillow donne la taille exacte ; les formats vidéo sont arrondis au pixel pair (contrainte yuv420p) |
-| Améliorer la netteté | Pillow | agrandissement Lanczos + masque flou. **Pas** un upscale IA. Images fixes uniquement |
-| Archives | `zipfile` (bibliothèque standard) | liste le contenu d'un .zip, extrait tout ou la sélection, envoie les médias vers Convertir ; crée un zip à partir de fichiers et dossiers (jamais d'écrasement, annulable) |
+| Convertir | ffmpeg | image / vidéo / son. Les cibles proposées dépendent de la source : un GIF animé peut partir en mp4, une vidéo muette ne propose pas mp3. Les photos HEIC d'iPhone sont lues (et sortent en jpg, png...) |
+| Enlever le fond | u2net via ONNX Runtime | 176 Mo téléchargés au premier usage, une seule fois. Fond transparent, blanc ou crème |
+| Redimensionner | ffmpeg | images à la taille exacte ; vidéos arrondies au pixel pair (contrainte yuv420p). Le profil de couleurs est conservé |
+| Couper | ffmpeg | garde un passage d'une vidéo ou d'un son. Rapide (sans réencoder, coupe sur l'image clé) ou précise (réencode) |
+| Archives | crate `zip` | liste le contenu d'un .zip, extrait tout ou les lignes choisies, envoie les médias vers Convertir ; crée un zip à partir de fichiers et dossiers (jamais d'écrasement, annulable) |
 | Analyse de sécurité | Windows Defender (`MpCmdRun.exe`) + signaux locaux | ne supprime, ne déplace, ne met en quarantaine **rien** |
+| QR code | crate `qrcode` | texte, lien ou Wi-Fi ; PNG, SVG ou copie dans le presse-papiers |
+| Mots de passe | générateur aléatoire du système | longueur et familles de caractères au choix ; rien n'est gardé |
+| Empreintes | SHA-256, SHA-1, MD5 | compare avec l'empreinte donnée par un site de téléchargement |
 
-Les originaux ne sont jamais modifiés : chaque outil écrit un nouveau fichier à côté.
+Les originaux ne sont jamais modifiés : chaque outil écrit un nouveau fichier à côté
+(`photo.jpg` déjà pris devient `photo (1).jpg`).
 
-### Un zip déposé dans n'importe quel outil
+L'ancien outil « Améliorer la netteté » a été retiré dans la version 2.
 
-Ses images, vidéos et sons (les extensions de `convert.FORMATS`) sont extraits dans
-`%TEMP%\workbench_zip\<nom>_<hash>\` puis ajoutés à la liste. Les résultats ne sont **pas**
-écrits dans ce dossier temporaire (effacé à la fermeture) mais dans
-`<dossier du zip>\<nom du zip>_workbench\`.
+### Un zip déposé dans un outil média
 
-### Garde-fous des archives (`archives.py`)
+Ses images, vidéos et sons sont extraits dans `%TEMP%\workbench_zip\<nom>_<hash>\` puis ajoutés
+à la liste. Les résultats ne sont **pas** écrits dans ce dossier temporaire (effacé à la
+fermeture) mais dans `<dossier du zip>\<nom du zip>_workbench\`.
+
+### Garde-fous des archives (`archives.rs`)
 
 - chemins absolus, lecteurs (`C:`), `..`, `:` (flux NTFS), noms réservés (`CON`, `NUL`…)
-  refusés et signalés ; le chemin résolu doit rester dans la destination (« zip slip ») ;
+  refusés et signalés ; le dossier résolu doit rester dans la destination (« zip slip ») ;
 - 4 Go décompressés et 10 000 éléments au plus (bombe zip), avec un recomptage des octets
   réellement écrits ;
 - membres chiffrés ignorés et signalés ; membres endommagés signalés, les autres sortent ;
-- jamais d'écrasement : `nom (1).ext`, comme les autres outils.
+- jamais d'écrasement.
 
-### Analyse de sécurité (`securite.py`)
+### Analyse de sécurité (`securite.rs`)
 
 1. **Windows Defender** : `MpCmdRun.exe -Scan -ScanType 3 -File <dossier> -DisableRemediation`
    (le plus récent de `ProgramData\Microsoft\Windows Defender\Platform\`, sinon celui de
@@ -83,103 +67,95 @@ Ses images, vidéos et sons (les extensions de `convert.FORMATS`) sont extraits 
    (`facture.pdf.exe`), caractère RLO, programme Windows (en-tête MZ/PE) sous une extension
    non exécutable → *Suspect* ; Office avec macros, zip contenant des programmes → *À vérifier*.
 
-Les signaux locaux sont des indices, **pas un antivirus**. Defender peut exiger que sa
-protection soit active (il répond sinon par un code d'erreur : « indisponible »).
+Les signaux locaux sont des indices, **pas un antivirus**.
 
 ## Le modèle de détourage
 
 `u2net.onnx`, 176 Mo, cherché dans `%USERPROFILE%\.u2net\` puis `%USERPROFILE%\.rembg\models\u2net\`
-(`U2NET_HOME` surcharge le premier). Téléchargé au premier détourage, avec un pourcentage
-affiché — jamais au démarrage sans qu'on l'ait demandé.
+(`U2NET_HOME` surcharge le premier). Téléchargé au premier détourage par `curl.exe` (livré avec
+Windows), jamais au démarrage sans qu'on l'ait demandé. Il est chargé à l'ouverture du panneau
+« Enlever le fond » s'il est déjà sur le disque.
 
-On parle directement à onnxruntime : `import rembg` tirait 1208 modules
-(pymatting → numba → scipy) inutiles ici, soit ~13 s au lancement. Le masque est identique
-au pixel près.
+## Construire
+
+Il faut : Rust (toolchain `stable-x86_64-pc-windows-gnu`), MinGW
+(`winget install BrechtSanders.WinLibs.POSIX.UCRT`), ffmpeg dans le `PATH`, et le paquet Python
+`onnxruntime` (le script y prend `onnxruntime.dll`).
+
+```powershell
+.\build.ps1              # compile, assemble dist\Workbench\, vérifie (--smoke)
+.\build.ps1 -SansTest    # sans la vérification
+```
+
+Le script range la compilation dans `%USERPROFILE%\workbench-target` (le disque du projet est en
+exFAT, sans les liens physiques dont cargo a besoin). `dist\Workbench\` contient `Workbench.exe`
+(6 Mo, polices comprises), `ffmpeg\` (~425 Mo), `onnxruntime.dll` et les licences. Un raccourci
+`Workbench.lnk` du menu Démarrer pointe sur `dist\Workbench\Workbench.exe`.
+
+Pour lancer depuis les sources : `cargo run` (ffmpeg du `PATH` ; le détourage demande
+`onnxruntime.dll` à côté de l'exécutable compilé).
 
 ## Tests
 
-À lancer depuis `src\` :
-
-```
-python test_convert.py      # moteur : conversions réelles, qualité, GIF animé, annulation, délais
-python test_archives.py     # zip : zip slip, plafonds, médias seuls, écrasement, zip corrompu, création
-python test_securite.py     # chaque signal local, Defender absent / simulé / réel (dossier sain)
-python test_workbench.py    # interface : saisie, aperçus, file d'attente, zip déposé, 6 outils
-python Workbench.py --smoke # vérifie un build : écrit %TEMP%\workbench_smoke.txt
-```
-
-`test_convert` et `test_workbench` ont besoin de ffmpeg. Aucun test ne crée de fichier
-malveillant ni le fichier EICAR : les signaux sont simulés avec des fichiers anodins renommés,
-et la sortie « menaces » de Defender avec un faux `MpCmdRun` (.bat qui imite sa sortie).
-Tout s'exécute sans framework : `assert` et `python fichier.py`.
-
-## Construire le .exe
-
-Depuis `src\` :
-
 ```powershell
-pip install pyinstaller
-.\build.ps1              # construit ..\dist\Workbench\Workbench.exe, nettoie, vérifie (--smoke)
-.\build.ps1 -SansTest    # construit seulement
+cargo test -- --test-threads=1
 ```
 
-Le script exclut ce dont l'application n'a pas besoin. Sans ces exclusions le build passe de
-**106 Mo à 252 Mo** : le hook `onnxruntime` déclare `onnxruntime.transformers` et
-`onnxruntime.tools` en imports cachés, qui traînent numba → **llvmlite (115 Mo)** et scipy —
-exactement la chaîne qu'on évite en n'important pas `rembg`. Il retire aussi la base de
-fuseaux horaires de Tcl (77 Mo), que Tkinter ne lit jamais.
+Un seul fil : le test d'annulation lève le drapeau global d'arrêt, il ne doit pas croiser les
+autres. Les tests fabriquent leurs médias avec ffmpeg (mire, sinusoïde) et couvrent : conversions
+réelles, GIF animé, tailles impaires, coupe, annulation sans fichier laissé, zip slip, plafonds,
+zip relu après création, chaque signal de sécurité, Defender absent / simulé / réel (dossier
+sain), QR code, mots de passe, empreintes de référence, détourage (si le modèle et
+`onnxruntime.dll` sont là ; sinon le test le dit et passe).
 
-Le `.exe` **embarque ffmpeg et ffprobe** (build « full » de gyan.dev, copié depuis cette
-machine par `build.ps1`, ~445 Mo, licence GPL jointe) dans `dist\Workbench\ffmpeg\` : rien à
-installer sur la machine cible, et c'est toujours ce ffmpeg-là que le `.exe` utilise. Le
-**modèle** n'est pas embarqué : il se télécharge au premier détourage. Le build livre aussi
-`dist\Workbench\fonts\` (Syne, Geist, JetBrains Mono) : `--smoke` vérifie qu'elles sont chargées.
-Un raccourci
-`Workbench.lnk` du menu Démarrer pointe sur `dist\Workbench\Workbench.exe`.
+Aucun test ne crée de fichier malveillant ni le fichier EICAR : les signaux sont simulés avec des
+fichiers anodins renommés, et la sortie « menaces » de Defender avec un faux `MpCmdRun` (.bat qui
+imite sa sortie).
+
+`Workbench.exe --smoke` vérifie un build (ffmpeg embarqué, détourage, zip, sécurité) et écrit
+`%TEMP%\workbench_smoke.txt`.
 
 ## Interface
 
-L'appli s'ouvre sur l'**accueil** : une zone de dépôt et la grille des six outils. Ce qu'on
+L'appli s'ouvre sur l'**accueil** : une zone de dépôt et la grille des neuf outils. Ce qu'on
 dépose grise les outils qui ne s'y appliquent pas (avec la raison) ; un clic sur une tuile
-allumée ouvre l'outil avec ce qui le concerne. Pas de barre latérale : le logo et
-« ‹ Tous les outils » ramènent à l'accueil.
+allumée ouvre l'outil avec ce qui le concerne. Le logo et « ‹ Tous les outils » ramènent à
+l'accueil. Des fichiers glissés sur l'icône de `Workbench.exe` arrivent comme s'ils avaient été
+déposés sur l'accueil.
 
 Palette (même famille que le portfolio, version claire) : fond « papier » `#E7E2D7`, carte
 `#F3EFE6`, texte « encre » `#16130F`, ligne `#C4BDAC`, accent aubergine `#6B2A8F`. Polices :
 Syne ExtraBold pour les titres (en capitales, jamais sur des chiffres : son « 1 » ressemble à un
-« I »), Geist pour le texte, JetBrains Mono pour les boutons, les tailles et les chemins. Elles sont
-livrées dans `src\fonts\` (licence SIL OFL, texte dans `LICENCES.txt`), copiées à côté du `.exe` par
-`build.ps1` et enregistrées au démarrage pour le seul processus (`AddFontResourceExW` : rien n'est
-installé sur la machine). Sans elles, l'appli retombe sur Segoe UI et Consolas. Teintes des outils :
-Convertir aubergine, Enlever le fond bleu encre, Redimensionner vert, Netteté ocre, Archives
-pêche/brun, Sécurité rouge doux. Logo : un B fait de deux tiroirs (pastille aubergine, tiroirs
-crème), `logo.svg` et `image_logo()` (même dessin) ; `build.ps1` en tire `logo.ico` pour le `.exe`.
+« I »), Geist pour le texte, JetBrains Mono pour les boutons, les tailles et les chemins. Elles
+sont **dans le .exe** (`assets\fonts\`, licence SIL OFL) ; les symboles qui leur manquent viennent
+de Segoe UI, présente sur tout Windows. Logo : un B fait de deux tiroirs (`assets\logo.svg`).
 
 Choix assumés :
-- pas de **PDF** en sortie de conversion — cela demanderait une dépendance de plus ;
+- pas de **PDF** en sortie de conversion ;
+- une photo HEIC (iPhone, couleurs Display P3) ressort sans son profil de couleurs : les teintes très
+  vives peuvent paraître un peu moins saturées. Les jpg, png et webp, eux, gardent le leur ;
 - pas d'historique annuler / rétablir. Le bouton « Annuler » pendant un traitement existe ;
-- les listes (Archives, Sécurité) sont des `ttk.Treeview` : la gravité colore la ligne
-  entière au lieu d'une pastille, un Treeview ne sait pas dessiner dans une seule cellule.
+- Couper ne traite qu'un fichier à la fois (le premier de la liste) ;
+- le QR code est toujours sur fond blanc (un code clair sur fond sombre se lit mal).
 
 ## Organisation
 
 ```
 Workbench\
   README.md
-  src\                   les sources
-    Workbench.py         interface Tkinter, les six panneaux
-    convert.py           moteur : ffmpeg, Pillow, u2net. Aucune dépendance à Tk
-    archives.py          zip : lister, extraire, extraire les médias, créer, garde-fous
-    securite.py          Windows Defender + signaux locaux
-    test_convert.py      tests du moteur
-    test_archives.py     tests des archives
-    test_securite.py     tests de l'analyse de sécurité
-    test_workbench.py    tests de l'interface
-    build.ps1            construction du .exe (source de vérité, pas le .spec)
-    logo.svg             le logo en vectoriel
-    fonts\               Syne, Geist, JetBrains Mono (.ttf statiques) et LICENCES.txt (SIL OFL)
-    requirements.txt
-  dist\Workbench\        sortie PyInstaller — régénérable, ne pas versionner
+  Cargo.toml, Cargo.lock, build.rs   le projet Rust (build.rs intègre l'icône au .exe)
+  build.ps1              construction de dist\Workbench\
+  src\
+    main.rs              l'application : état, dépôt de fichiers, file de traitement, fenêtre « C'est prêt »
+    panneaux.rs          l'accueil et un panneau par outil
+    dessin.rs            palette, polices, boutons, zone de dépôt, anneau de progression
+    moteur.rs            annulation, erreurs, lancement d'un programme externe, chemins
+    convert.rs           ffmpeg : convertir, redimensionner, couper, vignettes
+    fond.rs              détourage (u2net, ONNX Runtime)
+    archives.rs          zip : lister, extraire, créer, garde-fous
+    securite.rs          Windows Defender + signaux locaux
+    outils.rs            QR code, mots de passe, empreintes
+  assets\                logo.svg, icon.ico, icon256.png, fonts\ (.ttf + LICENCES.txt)
+  ancien-python\         la version 1 (Tkinter), telle qu'elle était ; plus maintenue
+  dist\Workbench\        sortie de build.ps1, régénérable, ne pas versionner
 ```
-
-`build/`, `*.spec` et `__pycache__` sont supprimés par `build.ps1` : rien à garder.
