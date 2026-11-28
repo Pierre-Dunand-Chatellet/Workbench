@@ -1,0 +1,9 @@
+# Dependabot : alerte et propose une mise à jour quand une dépendance Rust a une faille
+# connue ou une nouvelle version.
+version: 2
+updates:
+  - package-ecosystem: "cargo"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
