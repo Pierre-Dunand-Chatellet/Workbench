@@ -44,7 +44,7 @@ impl Rapport {
         if !self.endommages.is_empty() {
             m.push(format!("{} endommagé(s)", self.endommages.len()));
         }
-        m.join(" · ")
+        m.join(", ")
     }
 }
 
@@ -354,7 +354,7 @@ mod tests {
         assert_eq!(fs::read(dest.join("photos").join("a.png")).unwrap(), b"png!");
         assert!(dest.join("vide").is_dir());
         assert!(!d.join("evasion.txt").exists(), "rien ne doit sortir du dossier de destination");
-        assert_eq!(r.resume(), "3 fichiers extraits · 1 chemin(s) dangereux refusé(s)");
+        assert_eq!(r.resume(), "3 fichiers extraits, 1 chemin(s) dangereux refusé(s)");
 
         let r = extraire(&z, &dest, None, &rien).unwrap();
         assert!(r.extraits.iter().any(|p| p.ends_with("lisezmoi (1).txt")));

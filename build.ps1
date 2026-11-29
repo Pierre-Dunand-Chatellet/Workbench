@@ -1,9 +1,9 @@
-﻿param([switch]$SansTest)
+﻿param([switch]$SansTest, [string]$Dossier = "E:\04_Apps\Workbench")
 
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 $nom = "Workbench"
-$dist = Join-Path $PSScriptRoot "dist\$nom"
+$dist = $Dossier
 
 $mingw = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages" -Directory -Filter "BrechtSanders.WinLibs*" -ErrorAction SilentlyContinue |
     ForEach-Object { Join-Path $_.FullName "mingw64\bin" } | Where-Object { Test-Path $_ } | Select-Object -First 1
