@@ -1,10 +1,3 @@
-"""Tests (assert) pour securite.py. Lancer: python test_securite.py
-
-AUCUN échantillon malveillant ici, pas même le fichier de test EICAR : Defender le mettrait
-en quarantaine au milieu du test. Chaque signal est simulé avec un fichier ANODIN (du texte)
-qui porte le nom ou les premiers octets à repérer. Le seul en-tête « programme » écrit est un
-squelette MZ/PE de 68 octets sans aucun code.
-"""
 import pathlib
 import subprocess
 import tempfile
@@ -16,7 +9,6 @@ from securite import A_VERIFIER, MENACE, SUSPECT
 
 
 def _faux_pe():
-    """« MZ », e_lfanew = 0x40, puis « PE\\0\\0 » : la signature, et rien d'exécutable."""
     return b"MZ" + b"\0" * 0x3A + (0x40).to_bytes(4, "little") + b"PE\0\0"
 
 
@@ -26,7 +18,6 @@ def _gravites(dossier):
 
 
 def test_extension_executable(tmpdir):
-    """Un script .bat / .ps1 posé dans un dossier de téléchargements doit être montré."""
     tmp = pathlib.Path(tmpdir)
     for nom in ("outil.bat", "maj.ps1", "raccourci.lnk", "photo.jpg"):
         (tmp / nom).write_text("texte anodin")
@@ -35,11 +26,9 @@ def test_extension_executable(tmpdir):
 
 
 def test_double_extension(tmpdir):
-    """« facture.pdf.exe » s'affiche « facture.pdf » quand Windows masque les extensions :
-    c'est un piège, pas un simple programme. « jquery.min.js » n'en est pas un."""
     tmp = pathlib.Path(tmpdir)
     (tmp / "facture.pdf.exe").write_text("texte anodin")
-    (tmp / "photo.JPG   .scr").write_text("texte anodin")      # espaces de remplissage
+    (tmp / "photo.JPG   .scr").write_text("texte anodin")
     (tmp / "jquery.min.js").write_text("texte anodin")
     g = _gravites(tmp)
     assert ("facture.pdf.exe", SUSPECT) in g and ("photo.JPG   .scr", SUSPECT) in g, g
@@ -47,18 +36,14 @@ def test_double_extension(tmpdir):
 
 
 def test_rlo(tmpdir):
-    """Le caractère RLO (U+202E) retourne la fin du nom : « photo‮gpj.exe » s'affiche
-    « photoexe.jpg »."""
     tmp = pathlib.Path(tmpdir)
     (tmp / "photo\u202egpj.exe").write_text("texte anodin")
-    (tmp / "note\u202e.txt").write_text("texte anodin")         # pas exécutable, mais trompeur
+    (tmp / "note\u202e.txt").write_text("texte anodin")
     g = _gravites(tmp)
     assert ("photo\u202egpj.exe", SUSPECT) in g and ("note\u202e.txt", SUSPECT) in g, g
 
 
 def test_programme_deguise(tmpdir):
-    """Un programme Windows renommé en .jpg passe inaperçu à l'œil : l'en-tête MZ/PE le trahit.
-    Un texte qui commence par « MZ » n'est pas un programme, un .pyd en est un normal."""
     tmp = pathlib.Path(tmpdir)
     (tmp / "vacances.jpg").write_bytes(_faux_pe())
     (tmp / "sans_extension").write_bytes(_faux_pe())
@@ -69,7 +54,6 @@ def test_programme_deguise(tmpdir):
 
 
 def test_macros_office(tmpdir):
-    """.xlsm annonce ses macros ; un .docx qui contient vbaProject.bin les cache."""
     tmp = pathlib.Path(tmpdir)
     (tmp / "budget.xlsm").write_text("texte anodin")
     with zipfile.ZipFile(tmp / "rapport.docx", "w") as z:
@@ -88,15 +72,13 @@ def test_zip_qui_contient_des_programmes(tmpdir):
         z.writestr("dossier/setup.exe", "texte anodin")
     with zipfile.ZipFile(tmp / "photos.zip", "w") as z:
         z.writestr("a.jpg", "x")
-    (tmp / "casse.zip").write_bytes(b"PK\x03\x04 tronque")        # illisible: ignore sans bruit
+    (tmp / "casse.zip").write_bytes(b"PK\x03\x04 tronque")
     signaux, _n = securite.analyse_locale(tmp)
     assert [(s.chemin.name, s.gravite) for s in signaux] == [("cadeau.zip", A_VERIFIER)], signaux
     assert "setup.exe" in signaux[0].raison
 
 
 def test_liens_non_suivis(tmpdir):
-    """os.walk suit les jonctions en Python 3.11 : une jonction vers C:\\Windows faisait
-    analyser tout le système, et une jonction circulaire tournait sans fin."""
     tmp = pathlib.Path(tmpdir)
     (tmp / "ailleurs").mkdir()
     (tmp / "ailleurs" / "prog.exe").write_text("texte anodin")
@@ -110,8 +92,6 @@ def test_liens_non_suivis(tmpdir):
 
 
 def test_fichier_illisible_ignore(tmpdir):
-    """Un fichier verrouillé ou disparu entre le listage et la lecture arrêtait tout : il
-    garde ses signaux de nom, et l'analyse continue."""
     tmp = pathlib.Path(tmpdir)
     (tmp / "b.bat").write_text("x")
     fantome = tmp / "disparu.exe"
@@ -125,7 +105,6 @@ def test_fichier_illisible_ignore(tmpdir):
 
 
 def test_tri_par_gravite(tmpdir):
-    """Menace > Suspect > À vérifier, et un fichier = une ligne (avec toutes ses raisons)."""
     tmp = pathlib.Path(tmpdir)
     a, b = tmp / "a.bat", tmp / "z.pdf.exe"
     tries = securite.trier([
@@ -139,8 +118,6 @@ def test_tri_par_gravite(tmpdir):
 
 
 def test_defender_absent(tmpdir):
-    """Sans Defender (désinstallé, remplacé par un autre antivirus), l'analyse ne doit pas
-    échouer : elle le dit, et garde les signaux locaux."""
     tmp = pathlib.Path(tmpdir)
     assert securite.trouver_mpcmdrun(tmp / "pas_de_platform", tmp / "pas_de_pf") is None
     (tmp / "outil.bat").write_text("x")
@@ -151,11 +128,10 @@ def test_defender_absent(tmpdir):
 
 
 def test_version_la_plus_recente(tmpdir):
-    """Platform\\4.18.10-0 est plus récent que 4.18.9-0 : un tri de texte prenait le 9."""
     tmp = pathlib.Path(tmpdir)
     for v in ("4.18.9-0", "4.18.10-0", "4.18.11-0"):
         (tmp / "Platform" / v).mkdir(parents=True)
-    for v in ("4.18.9-0", "4.18.10-0"):          # la plus récente n'a pas d'exe: on la saute
+    for v in ("4.18.9-0", "4.18.10-0"):
         (tmp / "Platform" / v / "MpCmdRun.exe").write_text("")
     trouve = securite.trouver_mpcmdrun(tmp / "Platform", tmp / "pf")
     assert trouve == tmp / "Platform" / "4.18.10-0" / "MpCmdRun.exe", trouve
@@ -188,8 +164,6 @@ def test_lecture_sortie_defender():
 
 
 def test_codes_de_retour_defender(tmpdir):
-    """Code 2 = menaces (sortie lue), autre code = indisponible. On remplace MpCmdRun par un
-    petit .bat qui imite sa sortie : rien de réel n'est détecté ni mis en quarantaine."""
     tmp = pathlib.Path(tmpdir)
     faux = tmp / "FauxMpCmdRun.bat"
     lignes = ["@echo off", "echo Scan starting...",
@@ -204,7 +178,6 @@ def test_codes_de_retour_defender(tmpdir):
     assert r.defender == "menaces", r
     menaces = [s for s in r.signaux if s.gravite == MENACE]
     assert {s.chemin.name for s in menaces} == {"facture.pdf.exe", "cadeau.zip"}, menaces
-    # facture.pdf.exe: menace ET double extension, fusionnees sur une ligne
     ligne = next(s for s in r.signaux if s.chemin.name == "facture.pdf.exe")
     assert "Faux.A" in ligne.raison and "double extension" in ligne.raison, ligne
     assert "setup.exe" in next(s for s in menaces if s.chemin.name == "cadeau.zip").raison
@@ -216,7 +189,6 @@ def test_codes_de_retour_defender(tmpdir):
 
 
 def test_vraie_analyse_defender(tmpdir):
-    """Un vrai passage de MpCmdRun sur un dossier sain : rien trouvé."""
     exe = securite.trouver_mpcmdrun()
     if exe is None:
         print("  (Defender absent : test saute)")

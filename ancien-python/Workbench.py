@@ -1,9 +1,3 @@
-"""Workbench - atelier images/vidéos/sons, archives zip et analyse de sécurité.
-Tkinter + ffmpeg/Pillow/onnxruntime (convert.py), zipfile (archives.py), Defender (securite.py).
-
-Mise en page :
-barre du haut (logo = retour a l'accueil), panneau central en deux colonnes (aperçu / réglages).
-"""
 import glob
 import hashlib
 import os
@@ -22,10 +16,8 @@ _DEPS = ("PIL", "tkinterdnd2")
 
 
 def _relancer_avec_le_bon_python():
-    """Les dépendances ne sont pas forcément installées sur le Python qui lance ce fichier
-    (VS Code peut prendre un 3.14 tout neuf) : on repart sur celui qui les a."""
     if getattr(sys, "frozen", False):
-        return                      # .exe: tout est embarque, il n'y a pas de Python a chercher
+        return
     try:
         __import__("PIL")
         __import__("tkinterdnd2")
@@ -46,7 +38,6 @@ def _relancer_avec_le_bon_python():
             ok = False
         if ok:
             print(f"Dépendances absentes de {sys.executable}\nRelance avec {exe}")
-            # pas os.execv: sur Windows il recolle les arguments et casse sur « Program Files »
             sys.exit(subprocess.run([exe, os.path.abspath(__file__), *sys.argv[1:]]).returncode)
     sys.exit(f"Pillow et tkinterdnd2 sont introuvables. Installe-les :\n"
              f'  "{sys.executable}" -m pip install pillow tkinterdnd2 onnxruntime numpy')
@@ -55,32 +46,27 @@ def _relancer_avec_le_bon_python():
 _relancer_avec_le_bon_python()
 
 if getattr(sys, "frozen", False):
-    # .exe: ffmpeg/ffprobe sont livres dans dist\Workbench\ffmpeg (build.ps1). Mis en tete du
-    # PATH: convert.py les appelle par leur nom, c'est ce ffmpeg-la qui doit repondre.
     _FF = pathlib.Path(sys.executable).parent / "ffmpeg"
     if _FF.is_dir():
         os.environ["PATH"] = f"{_FF}{os.pathsep}{os.environ.get('PATH', '')}"
 
-from PIL import Image, ImageDraw, ImageFilter, ImageOps, ImageStat, ImageTk   # noqa: E402
-from tkinterdnd2 import DND_FILES, TkinterDnD             # noqa: E402
+from PIL import Image, ImageDraw, ImageFilter, ImageOps, ImageStat, ImageTk
+from tkinterdnd2 import DND_FILES, TkinterDnD
 
-import archives                                           # noqa: E402
-import convert                                            # noqa: E402
-import securite                                           # noqa: E402
+import archives
+import convert
+import securite
 
-# Palette : même famille que le portfolio (papier / encre / aubergine), version claire. Les contrastes
-# texte sont mesurés (encre 14:1 sur le papier, texte discret 5,4:1, blanc sur l'aubergine 8,7:1).
 BG, CARD, LINE = "#E7E2D7", "#F3EFE6", "#C4BDAC"
 SOFT, SOFT_LINE = "#ECE7DC", "#D3CCBB"
 ACCENT, ACCENT_DARK, ACCENT_PALE = "#6B2A8F", "#541F72", "#E6D6EF"
 TXT, TXT2, MUTED = "#16130F", "#4A4438", "#5F5849"
 VERT, VERT_PALE = "#2F6B45", "#D5E6DA"
-PECHE, PECHE_LINE, BRUN = "#EFDCCB", "#E2C9B1", "#8A5A2E"     # outil Archives
-ROUGE_PALE, ROUGE, ROUGE_TXT = "#F1D9D4", "#9C2F2F", "#7E2525"  # outil Sécurité
+PECHE, PECHE_LINE, BRUN = "#EFDCCB", "#E2C9B1", "#8A5A2E"
+ROUGE_PALE, ROUGE, ROUGE_TXT = "#F1D9D4", "#9C2F2F", "#7E2525"
 AMBRE_PALE, AMBRE = "#F0E2B8", "#7A5A0E"
 TIRET = "#B3AB98"
 DAMIER = "#DDD7C9"
-# pastille de chaque type de média (image, vidéo, son)
 TEINTES = {"image": ACCENT_PALE, "video": VERT_PALE, "audio": AMBRE_PALE}
 
 OUTILS = [
@@ -91,8 +77,6 @@ OUTILS = [
     ("archives", "Archives", "Extraire ou créer un zip", PECHE, BRUN, "▤"),
     ("securite", "Analyse de sécurité", "Vérifier un dossier", ROUGE_PALE, ROUGE, "⛨"),
 ]
-# page d'accueil : ce que chaque outil accepte, et la raison affichee quand sa tuile est grisee.
-# Un GIF anime compte comme video (convert.media_kind), il n'allume donc que Convertir.
 _est_zip = lambda p: p.suffix.lower() == ".zip" and p.is_file()
 _est_image = lambda p: p.is_file() and convert.media_kind(p) == "image"
 COMPAT = {
@@ -101,35 +85,30 @@ COMPAT = {
     "fond": (_est_image, "Images seulement"),
     "taille": (_est_image, "Images seulement"),
     "nettete": (_est_image, "Images seulement"),
-    "archives": (lambda p: p.exists(), ""),    # un zip s'extrait, tout le reste s'archive
+    "archives": (lambda p: p.exists(), ""),
     "securite": (lambda p: p.is_dir(), "Dossier seulement"),
 }
-# puces de la zone de dépôt : (texte, encre, fond, bordure)
 PUCES = [("JPG · PNG · HEIC", MUTED, SOFT, SOFT_LINE), ("MP4 · MOV", MUTED, SOFT, SOFT_LINE),
          ("MP3 · WAV", MUTED, SOFT, SOFT_LINE), ("ZIP", BRUN, PECHE, PECHE_LINE)]
 GRAVITES = {securite.MENACE: (ROUGE_PALE, ROUGE), securite.SUSPECT: (AMBRE_PALE, AMBRE),
             securite.A_VERIFIER: (SOFT_LINE, TXT2)}
 ZIP_TEMP = pathlib.Path(tempfile.gettempdir()) / "workbench_zip"
-MAX_COTE = 65500   # limite d'un JPEG; au-dela plus aucun visualiseur courant n'ouvre le fichier
+MAX_COTE = 65500
 QUALITES = [("Rapide", "low"), ("Normale", "normal"), ("Haute", "high")]
 FONDS = [("Transparent", "transparent"), ("Blanc", "blanc"), ("Crème", "creme")]
 
-REGLAGES = 280     # largeur de la colonne de reglages a droite
-MARGES = 130       # paddings cumules entre les trois colonnes
+REGLAGES = 280
+MARGES = 130
 
 _FAM = {}
 
 
 def _dossier_polices():
-    """Les polices livrées avec l'appli : dans dist\\Workbench\\fonts (comme ffmpeg) pour le .exe, dans src\\fonts sinon."""
     base = pathlib.Path(sys.executable).parent if getattr(sys, "frozen", False) else pathlib.Path(__file__).resolve().parent
     return base / "fonts"
 
 
 def _charger_polices():
-    """Enregistre Syne, Geist et JetBrains Mono pour CE processus seulement (FR_PRIVATE) : rien n'est installé sur la
-    machine et elles disparaissent à la fermeture. À faire avant de créer la fenêtre. Sans elles (ou hors Windows),
-    l'appli retombe sur Segoe UI et Consolas."""
     if os.name != "nt":
         return
     try:
@@ -143,7 +122,6 @@ def _charger_polices():
 _charger_polices()
 
 
-# ---------------------------------------------------------------- petits outils
 def police(size, weight="normal"):
     return (_FAM.get("ui", "Segoe UI"), size, weight)
 
@@ -153,8 +131,6 @@ def mono(size):
 
 
 def police_titre(size):
-    """Grands titres : Syne ExtraBold comme sur le portfolio (à écrire en capitales, et sans chiffres : son « 1 »
-    ressemble à un « I »). Sans la police, l'interface en gras."""
     fam = _FAM.get("titre")
     return (fam, size) if fam else (_FAM.get("ui", "Segoe UI"), size, "bold")
 
@@ -171,8 +147,6 @@ def carte(parent, bg=CARD, bordure=LINE, **kw):
 
 
 class _Primaire(tk.Button):
-    """Tk grise le texte d'un bouton desactive mais pas son fond: « Exporter » affichait du
-    gris sur l'accent, illisible. Desactive, il passe sur un fond neutre."""
     def configure(self, cnf=None, **kw):
         if "state" in kw:
             kw.setdefault("bg", SOFT_LINE if kw["state"] == "disabled" else ACCENT)
@@ -197,54 +171,44 @@ def label(parent, texte, size=11, couleur=TXT, weight="normal", bg=CARD, **kw):
 
 
 def boite_apercu(fenetre, larg=560, haut=360):
-    """Place disponible pour un apercu, une fois la sidebar et la colonne de reglages servies."""
     dispo = (fenetre.winfo_width() or 1280) - REGLAGES - MARGES
     return max(240, min(larg, dispo)), haut
 
 
 def rond_rect(cv, x1, y1, x2, y2, r=14, **kw):
-    """Rectangle a coins arrondis sur un Canvas (Tk ne sait pas arrondir un Frame)."""
     pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2, x2 - r, y2,
            x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
     return cv.create_polygon(pts, smooth=True, **kw)
 
 
 def outils_pour(chemins):
-    """{outil: nombre d'elements deposes qu'il accepte}, sans les outils a zero."""
     compte = {cle: sum(1 for p in chemins if ok(p)) for cle, (ok, _) in COMPAT.items()}
     return {cle: n for cle, n in compte.items() if n}
 
 
 def image_logo(cote):
-    """Le logo : un B fait de deux tiroirs d'etabli. Meme dessin que logo.svg (grille 64 x 64),
-    a garder synchronises. Dessine 4x plus grand puis reduit, pour des bords lisses: sert a la
-    barre du haut, a l'icone de la fenetre et au .ico du .exe (build.ps1)."""
     k = cote * 4 / 64
     im = Image.new("RGBA", (cote * 4, cote * 4), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
     s = lambda *v: [a * k for a in v]
     d.rounded_rectangle(s(0, 0, 64, 64), radius=16 * k, fill=ACCENT)
-    for haut, bas, fin in ((14, 31, 33.5), (33, 50, 37.5)):    # tiroir du haut, du bas
+    for haut, bas, fin in ((14, 31, 33.5), (33, 50, 37.5)):
         d.rectangle(s(18, haut, fin, bas), fill=CARD)
         d.ellipse(s(fin - 8.5, haut, fin + 8.5, bas), fill=CARD)
-        m = (haut + bas) / 2                                        # poignee
+        m = (haut + bas) / 2
         d.rounded_rectangle(s(fin - 10.5, m - 1.5, fin - 1.5, m + 1.5), radius=1.5 * k, fill=ACCENT)
     return im.resize((cote, cote), Image.LANCZOS)
 
 
-_ORIGINE_ZIP = {}   # fichier extrait d'un zip déposé -> ce zip
+_ORIGINE_ZIP = {}
 
 
 def dossier_sortie(src):
-    """Où écrire le résultat d'un fichier : à côté de lui, sauf s'il sort d'un zip déposé.
-    Il vit alors dans %TEMP%\\workbench_zip, effacé à la fermeture : le résultat y aurait
-    disparu avec lui. On l'écrit dans « <dossier du zip>\\<nom du zip>_workbench »."""
     z = _ORIGINE_ZIP.get(pathlib.Path(src))
     return z.parent / f"{z.stem}_workbench" if z else pathlib.Path(src).parent
 
 
 def dossier_extraction(zip_):
-    """%TEMP%\\workbench_zip\\<nom>_<court hash> : deux zips du même nom ne se mélangent pas."""
     zip_ = pathlib.Path(zip_)
     try:
         st = zip_.stat()
@@ -255,8 +219,7 @@ def dossier_extraction(zip_):
 
 
 def chemin_sortie(src, ext, suffixe=""):
-    """Ecrit a cote du fichier d'origine (a cote du zip s'il en sort), sans jamais l'ecraser."""
-    dossier, tige, ext = dossier_sortie(src), src.stem + suffixe, ext.lower()   # « photo net.JPG » -> .jpg
+    dossier, tige, ext = dossier_sortie(src), src.stem + suffixe, ext.lower()
     p = dossier / f"{tige}.{ext}"
     i = 1
     while p.exists():
@@ -266,11 +229,6 @@ def chemin_sortie(src, ext, suffixe=""):
 
 
 def point_net(im, grille=9, taille=96):
-    """Centre de la zone la plus contrastée de l'image, en fractions (0-1).
-
-    L'aperçu de netteté montre un morceau à 100 % : cadré au centre, il pouvait tomber sur un
-    ciel ou un mur uni, où l'accentuation ne se voit pas du tout, et l'outil avait l'air de
-    ne rien faire. On vise donc là où il y a du détail à juger."""
     try:
         bords = im.convert("L").resize((taille, taille),
                                        Image.BILINEAR).filter(ImageFilter.FIND_EDGES)
@@ -290,13 +248,10 @@ def point_net(im, grille=9, taille=96):
 
 
 def _ETIQUETTES_NETTETE(scale):
-    """A x1 on compare l'original et sa version accentuee; au-dela, les deux volets sont
-    agrandis et seule l'accentuation les distingue: le dire, sinon l'etiquette ment."""
     return ("avant", "après") if scale == 1 else (f"× {scale} seul", f"× {scale} + netteté")
 
 
 def _px(texte, defaut):
-    """Un nombre de pixels lu dans un champ de saisie. Tolere « 1 234 », « 1234,0 », le vide."""
     try:
         brut = str(texte).strip().replace(",", ".").replace(" ", "")
         return max(1, min(MAX_COTE, int(round(float(brut)))))
@@ -305,7 +260,7 @@ def _px(texte, defaut):
 
 
 def montrer_dans_explorateur(path):
-    subprocess.run(["explorer", "/select,", str(path)])  # explorer renvoie 1 meme quand ca marche
+    subprocess.run(["explorer", "/select,", str(path)])
 
 
 def ouvrir_dossier(path):
@@ -323,11 +278,8 @@ def damier(w, h, case=11):
 
 
 def ouvrir_image(chemin, boite=None):
-    """Ouvre une image (ou la 1re frame d'une video) et la rentre dans une boite l x h."""
     chemin = pathlib.Path(chemin)
     if convert.media_kind(chemin) == "video":
-        # dans le dossier temporaire, pas a cote de la source: celle-ci peut etre en lecture
-        # seule (cle USB, partage reseau), et un aperçu rate y laissait un .apercu_*.png
         tmp = pathlib.Path(tempfile.gettempdir()) / f"workbench_apercu_{os.getpid()}.png"
         try:
             convert.thumbnail(chemin, tmp, max_px=900)
@@ -339,7 +291,7 @@ def ouvrir_image(chemin, boite=None):
     elif convert.media_kind(chemin) == "image":
         im = Image.open(chemin)
         if boite:
-            im.draft("RGB", boite)   # jpeg: decode au 1/2, 1/4 ou 1/8 -> une image de 500 Mpx passe
+            im.draft("RGB", boite)
         im = ImageOps.exif_transpose(im)
     else:
         return None
@@ -350,7 +302,6 @@ def ouvrir_image(chemin, boite=None):
 
 
 def sur_damier(im):
-    """Aplati une image RGBA sur un damier, pour montrer la transparence."""
     if im.mode != "RGBA":
         return im.convert("RGB")
     fond = damier(*im.size)
@@ -358,9 +309,7 @@ def sur_damier(im):
     return fond
 
 
-# ---------------------------------------------------------------- zone défilante
 class Defilant(tk.Frame):
-    """Panneau qui defile: sans ca, un bouton sous un grand apercu devient inatteignable."""
 
     def __init__(self, parent, bg=CARD):
         super().__init__(parent, bg=bg)
@@ -377,7 +326,6 @@ class Defilant(tk.Frame):
         self.canvas.bind_all("<MouseWheel>", self._molette)
 
     def voir(self, widget):
-        """Fait defiler le panneau pour que ce widget soit entierement visible."""
         self.update_idletasks()
         total = max(1, self.interieur.winfo_height())
         haut = widget.winfo_rooty() - self.interieur.winfo_rooty()
@@ -388,16 +336,14 @@ class Defilant(tk.Frame):
 
     def _molette(self, e):
         if isinstance(e.widget, ttk.Treeview):
-            return        # la liste d'une archive defile seule: sinon page et liste bougeaient ensemble
+            return
         try:
             self.canvas.yview_scroll(int(-e.delta / 120), "units")
         except tk.TclError:
-            pass  # panneau deja detruit
+            pass
 
 
-# ---------------------------------------------------------------- comparateur
 class Comparateur(tk.Frame):
-    """Avant / apres avec une poignee qu'on fait glisser, comme dans la maquette."""
 
     def __init__(self, parent, avant, apres, larg=560, haut=360, etiquettes=("avant", "après")):
         super().__init__(parent, bg=CARD)
@@ -415,7 +361,6 @@ class Comparateur(tk.Frame):
         self._dessiner()
 
     def maj(self, avant, apres, etiquettes=None):
-        """Change les deux images en place (curseur de reglage: on redessine, on ne reconstruit pas)."""
         self.avant = sur_damier(self._caler(avant, self.larg, self.haut))
         self.apres = sur_damier(self._caler(apres, self.larg, self.haut))
         self.l, self.h = self.avant.size
@@ -454,13 +399,12 @@ class Comparateur(tk.Frame):
                                 font=mono(9), fill=TXT2)
 
 
-# ---------------------------------------------------------------- application
 class Studio(TkinterDnD.Tk):
     def __init__(self):
         super().__init__()
         self.title("Workbench")
         self.minsize(1000, 640)
-        larg = min(1280, self.winfo_screenwidth() - 80)      # jamais plus grande que l'ecran
+        larg = min(1280, self.winfo_screenwidth() - 80)
         haut = min(820, self.winfo_screenheight() - 120)
         self.geometry(f"{larg}x{haut}")
         self.configure(bg=BG)
@@ -470,29 +414,29 @@ class Studio(TkinterDnD.Tk):
         _FAM["mono"] = "JetBrains Mono" if "JetBrains Mono" in familles else "Consolas"
         _FAM["titre"] = "Syne ExtraBold" if "Syne ExtraBold" in familles else None
 
-        self.fichiers = []        # liste de pathlib.Path
-        self.infos = {}           # probe du fichier affiche
-        self.resultats = []       # fichiers produits par la derniere action
-        self.sources = []         # fichiers reellement traites par la derniere action
+        self.fichiers = []
+        self.infos = {}
+        self.resultats = []
+        self.sources = []
         self.outil = "accueil"
-        self.depot = []           # accueil : ce qui vient d'etre depose, pas encore confie a un outil
-        self.images = []          # refs PhotoImage, sinon Tk les collecte
+        self.depot = []
+        self.images = []
         self.msgs = queue.Queue()
         self.occupe = False
         self.chrono = False
         self.frac = 0.0
         self.angle = 90
-        self.btn_action = None   # remis a zero a chaque panneau: le widget est detruit
-        self.gen = 0             # numero du panneau: un message d'un panneau detruit est jete
-        self._fin = None         # fin de traitement propre a un outil (archives, securite)
-        self.extractions = set() # dossiers temporaires des zips deposes, effaces a la fermeture
+        self.btn_action = None
+        self.gen = 0
+        self._fin = None
+        self.extractions = set()
         self.zips_en_cours = 0
-        self.zip_ouvert = None   # outil Archives
+        self.zip_ouvert = None
         self.zip_contenu = []
         self.zip_dest = None
-        self.a_archiver = []     # outil Archives, sens « creer un zip »
+        self.a_archiver = []
         self.zip_cree = None
-        self.dossier_scan = None  # outil Securite
+        self.dossier_scan = None
         self.resultat_scan = None
         self._styler_tableaux()
 
@@ -502,7 +446,7 @@ class Studio(TkinterDnD.Tk):
         self.centre = tk.Frame(corps, bg=BG)
         self.centre.pack(side="left", fill="both", expand=True, padx=20, pady=16)
 
-        self.drop_target_register(DND_FILES)   # glisser-deposer sur toute la fenetre
+        self.drop_target_register(DND_FILES)
         self.dnd_bind("<<Drop>>", self._deposer)
 
         self._afficher(self.outil)
@@ -510,17 +454,13 @@ class Studio(TkinterDnD.Tk):
         self._pomper()
         self.protocol("WM_DELETE_WINDOW", self._fermer)
 
-        # le detourage attendait l'ouverture de son panneau pour charger son modele: on le fait
-        # des maintenant, pendant que l'utilisateur regarde la fenetre s'ouvrir
         threading.Thread(target=self._precharger_en_fond, daemon=True).start()
         self._centrer()
 
     def _centrer(self):
-        """Au milieu de l'ecran, bordures comprises: winfo_width() ignore la barre de titre,
-        centrer dessus laisserait la fenetre legerement trop basse."""
         self.update_idletasks()
-        bord = self.winfo_rootx() - self.winfo_x()          # epaisseur de bordure
-        titre = self.winfo_rooty() - self.winfo_y()         # barre de titre + bordure haute
+        bord = self.winfo_rootx() - self.winfo_x()
+        titre = self.winfo_rooty() - self.winfo_y()
         larg = self.winfo_width() + 2 * bord
         haut = self.winfo_height() + titre + bord
         self.geometry(f"+{max(0, (self.winfo_screenwidth() - larg) // 2)}"
@@ -528,32 +468,28 @@ class Studio(TkinterDnD.Tk):
 
     @staticmethod
     def _precharger_en_fond():
-        # seulement si le fichier est deja la: sinon on lancait 176 Mo de telechargement au
-        # demarrage, en silence, sans que l'utilisateur ait ouvert le detourage
         if not convert.modele_pret():
             return
         try:
             convert.precharger_modele()
         except Exception:
-            pass          # pas grave: le panneau retentera et affichera l'erreur, lui
+            pass
 
-    # ---------------- chrome
     def _barre_haut(self):
         barre = tk.Frame(self, bg=CARD, height=66)
         barre.pack(fill="x")
         barre.pack_propagate(False)
 
         self.logo = ImageTk.PhotoImage(image_logo(34))
-        self.iconphoto(True, ImageTk.PhotoImage(image_logo(64)))   # icone de la fenetre
+        self.iconphoto(True, ImageTk.PhotoImage(image_logo(64)))
         tete = tk.Frame(barre, bg=CARD, cursor="hand2")
         tete.pack(side="left", padx=(22, 0))
         l1 = tk.Label(tete, image=self.logo, bg=CARD)
         l1.pack(side="left", padx=(0, 10))
         l2 = tk.Label(tete, text="WORKBENCH", font=police_titre(12), fg=TXT, bg=CARD)
         l2.pack(side="left")
-        for w in (tete, l1, l2):                      # le logo ramene a l'accueil
+        for w in (tete, l1, l2):
             w.bind("<Button-1>", lambda _e: self._afficher("accueil"))
-        # retour a la grille, cache sur l'accueil (_afficher): c'est la seule navigation
         self.btn_accueil = bouton(barre, "‹  Tous les outils", lambda: self._afficher("accueil"),
                                   petit=True)
 
@@ -576,10 +512,7 @@ class Studio(TkinterDnD.Tk):
         self.btn_export.pack(side="left")
         tk.Frame(self, bg=SOFT_LINE, height=1).pack(fill="x")
 
-    # ---------------- fichiers
     def _styler_tableaux(self):
-        """Les listes (ttk.Treeview) aux couleurs de l'appli : fond blanc, pas de cadre 3D,
-        sélection bleu pâle comme dans la maquette."""
         s = ttk.Style(self)
         s.configure("Workbench.Treeview", background=CARD, fieldbackground=CARD, foreground=TXT,
                     rowheight=30, font=police(10), borderwidth=0, relief="flat")
@@ -592,14 +525,14 @@ class Studio(TkinterDnD.Tk):
         if self.outil == "accueil":
             self._deposer_accueil(chemins)
             return
-        if self.outil == "securite":      # on y depose un DOSSIER a analyser
+        if self.outil == "securite":
             dossiers = [p for p in chemins if p.is_dir()]
             if dossiers:
                 self._choisir_dossier_scan(dossiers[0])
             else:
                 self._toast("Glissez un dossier : l'analyse porte sur un dossier entier.")
             return
-        if self.outil == "archives":      # un zip s'ouvre, le reste s'archive
+        if self.outil == "archives":
             self._recevoir_archives(chemins)
             return
         self._ajouter(chemins)
@@ -613,16 +546,11 @@ class Studio(TkinterDnD.Tk):
         self._ajouter([pathlib.Path(p) for p in chemins])
 
     def _occupe(self) -> bool:
-        """La liste de fichiers ne doit pas bouger pendant un traitement: _afficher() ne peut
-        pas reconstruire le panneau, et les reglages (self.cibles) restaient alors sur l'ancienne
-        liste, le clic suivant sur « Convertir » levait un KeyError, muet dans un .exe."""
         if self.occupe:
             self._toast("Traitement en cours, patientez ou cliquez sur Annuler.")
         return self.occupe
 
     def _ajouter(self, chemins, vers=None):
-        """Ajoute des medias a la liste. Un .zip n'est pas refuse : ses medias sont extraits
-        dans %TEMP% (en arriere-plan) puis ajoutes a leur tour."""
         if self._occupe():
             return
         zips = [p for p in chemins if p.suffix.lower() == ".zip" and p.is_file()]
@@ -630,7 +558,7 @@ class Studio(TkinterDnD.Tk):
             self._ouvrir_zip_medias(z, vers)
         chemins = [p for p in chemins if p not in zips]
         if zips and not chemins:
-            return                        # _zip_pret() rappellera _ajouter avec les medias
+            return
         refuses = [p.name for p in chemins if convert.media_kind(p) is None]
         gardes = [p for p in chemins if convert.media_kind(p) is not None and p not in self.fichiers]
         self.fichiers.extend(gardes)
@@ -642,7 +570,6 @@ class Studio(TkinterDnD.Tk):
             self._toast(f"Ignoré(s) : {', '.join(refuses[:3])}")
         self._afficher(vers or ("convert" if self.outil == "accueil" else self.outil))
 
-    # ---------------- accueil : deposer d'abord, choisir l'outil ensuite
     def _deposer_accueil(self, chemins):
         if self._occupe():
             return
@@ -662,7 +589,6 @@ class Studio(TkinterDnD.Tk):
             self._deposer_accueil([pathlib.Path(p) for p in chemins])
 
     def _ouvrir_outil(self, cle):
-        """Clic sur une tuile: l'outil recoit ce qui, dans le depot, le concerne."""
         ok, raison = COMPAT[cle]
         lot = [p for p in self.depot if ok(p)]
         if self.depot and not lot:
@@ -670,7 +596,7 @@ class Studio(TkinterDnD.Tk):
             return
         self.depot = []
         if not lot:
-            self._afficher(cle)            # rien de depose: l'outil s'ouvre avec sa zone de depot
+            self._afficher(cle)
         elif cle == "securite":
             self._choisir_dossier_scan(lot[0])
         elif cle == "archives":
@@ -682,10 +608,7 @@ class Studio(TkinterDnD.Tk):
         self.depot = []
         self._afficher("accueil")
 
-    # ---------------- zip deposes dans n'importe quel outil
     def _ouvrir_zip_medias(self, z, vers=None):
-        """Extrait les medias du zip dans %TEMP%\\workbench_zip\\<nom>_<hash>, dans un thread:
-        un zip de 2 Go figeait sinon la fenetre. Le resultat revient par self.msgs."""
         dest = dossier_extraction(z)
         deja = dest in self.extractions
         self.zips_en_cours += 1
@@ -693,22 +616,22 @@ class Studio(TkinterDnD.Tk):
 
         def travail():
             try:
-                if deja:          # meme zip redepose: ses medias sont deja la, on ne double pas
+                if deja:
                     rapport = archives.Rapport(dest=dest, extraits=sorted(
                         p for p in dest.rglob("*") if p.is_file()))
                 else:
-                    if dest.exists():    # reste d'une session interrompue: c'est notre dossier
+                    if dest.exists():
                         shutil.rmtree(dest, ignore_errors=True)
                     rapport = archives.extraire_medias(z, dest)
                 self.msgs.put(("zip", (z, dest, rapport, None, vers), None, None))
-            except Exception as e:     # ArchiveError (corrompu, plafond) ou disque plein
+            except Exception as e:
                 self.msgs.put(("zip", (z, dest, None, str(e), vers), None, None))
 
         threading.Thread(target=travail, daemon=True).start()
 
     def _zip_pret(self, charge):
         z, dest, rapport, erreur, vers = charge
-        if self.occupe:                   # un traitement tourne: la liste est figee, on repasse
+        if self.occupe:
             self.after(400, lambda: self.msgs.put(("zip", charge, None, None)))
             return
         self.zips_en_cours -= 1
@@ -746,8 +669,6 @@ class Studio(TkinterDnD.Tk):
         return [f for f in self.fichiers if convert.media_kind(f) == "image"]
 
     def _pourquoi_pas_image(self) -> str:
-        """Dire lequel des deux cas on est dans: « que sur des images » laissait croire qu'un
-        GIF n'en etait pas une, alors que c'est son animation qui pose probleme."""
         if any(convert.anime(f) for f in self.fichiers):
             return ("Une image animée (GIF) ne peut pas passer ici : il n'en resterait "
                     "que la première image. Utilisez Convertir ou Redimensionner.")
@@ -770,10 +691,9 @@ class Studio(TkinterDnD.Tk):
         else:
             self.chip_dim.configure(text=poids(f.stat().st_size))
 
-    # ---------------- navigation
     def _afficher(self, outil):
         if self.occupe:
-            if outil != self.outil:    # clic dans la barre laterale: dire pourquoi rien ne bouge
+            if outil != self.outil:
                 self._toast("Traitement en cours, patientez ou cliquez sur Annuler.")
             return
         self.outil = outil
@@ -787,7 +707,7 @@ class Studio(TkinterDnD.Tk):
             w.destroy()
         self.images.clear()
         self.btn_action = None
-        for att in ("_redessin", "_attente_nettete"):   # travail differe du panneau qu'on quitte
+        for att in ("_redessin", "_attente_nettete"):
             if getattr(self, att, None):
                 self.after_cancel(getattr(self, att))
                 setattr(self, att, None)
@@ -808,7 +728,6 @@ class Studio(TkinterDnD.Tk):
                     sous="ou cliquez pour les choisir sur votre ordinateur", puces=PUCES, action=None):
         zone = tk.Canvas(p, bg=CARD, height=210, highlightthickness=0, cursor="hand2")
         zone.pack(fill="x", padx=30)
-        # largeur de chaque puce d'apres son texte: « ZIP » n'a pas besoin de 116 px
         largeurs = [max(50, 7 * len(t) + 22) for t, *_ in puces]
 
         def dessiner(_e=None):
@@ -829,7 +748,6 @@ class Studio(TkinterDnD.Tk):
         zone.bind("<Button-1>", lambda _e: (action or self._choisir)())
 
     def _barre_fichiers(self, p, seulement_images=False):
-        """Bandeau 'N fichiers' + boutons ajouter / tout effacer."""
         lot = self._images_seules() if seulement_images else self.fichiers
         ligne = tk.Frame(p, bg=CARD)
         ligne.pack(fill="x", padx=30, pady=(0, 12))
@@ -846,12 +764,10 @@ class Studio(TkinterDnD.Tk):
         d = tk.Frame(p, bg=CARD)
         d.pack(fill="both", expand=True, padx=30, pady=(0, 24))
         droite = tk.Frame(d, bg=CARD)
-        droite.pack(side="right", fill="y", padx=(20, 0))   # servie en premier: sans ses reglages
-        gauche = tk.Frame(d, bg=CARD)                       # et sa progression, l'outil est mort
+        droite.pack(side="right", fill="y", padx=(20, 0))
+        gauche = tk.Frame(d, bg=CARD)
         gauche.pack(side="left", fill="both", expand=True)
-        # pack_propagate(False) figeait la largeur mais rendait la hauteur du contenu invisible
-        # pour la mise en page: la zone de progression finissait rognee, voire hors ecran.
-        tk.Frame(droite, bg=CARD, width=280, height=1).pack()   # cale la largeur, rien de plus
+        tk.Frame(droite, bg=CARD, width=280, height=1).pack()
         return gauche, droite
 
     def _apercu(self, parent, chemin, legende=None, boite=None):
@@ -870,7 +786,6 @@ class Studio(TkinterDnD.Tk):
             label(cadre, legende, 9, MUTED, bg=SOFT).pack(pady=(0, 10))
         return im
 
-    # ---------------- panneau : accueil
     def _p_accueil(self, p):
         self._entete(p, "Que voulez-vous faire ?",
                      "Déposez un fichier ou un dossier : seuls les outils qui s'y appliquent "
@@ -900,7 +815,7 @@ class Studio(TkinterDnD.Tk):
             fond = SOFT if eteint else CARD
             if eteint:
                 sous = COMPAT[cle][1]
-            elif compat and compat[cle] < n:        # depot melange: dire sur combien il agira
+            elif compat and compat[cle] < n:
                 sous = f"{compat[cle]}/{n} éléments"
             t = carte(grille, bg=fond, bordure=SOFT_LINE if eteint else LINE,
                       cursor="arrow" if eteint else "hand2")
@@ -912,13 +827,11 @@ class Studio(TkinterDnD.Tk):
             t1.pack(anchor="w", padx=16)
             t2 = label(t, sous, 9, MUTED, bg=fond)
             t2.pack(anchor="w", padx=16, pady=(2, 16))
-            for w in (t, ico, t1, t2):   # une tuile grisee repond quand meme: _ouvrir_outil dit pourquoi
+            for w in (t, ico, t1, t2):
                 w.bind("<Button-1>", lambda _e, k=cle: self._ouvrir_outil(k))
-        # ne promettre que ce que l'appli fait: pas d'annulation apres coup, l'original jamais touche
         label(p, "Vos fichiers d'origine ne sont jamais modifiés : chaque outil écrit une "
                  "nouvelle copie à côté.", 9, MUTED).pack(anchor="w", padx=36, pady=(0, 24))
 
-    # ---------------- panneau : convertir
     def _p_convertir(self, p):
         self._entete(p, "Convertir un fichier",
                      "Déposez une image, une vidéo ou un son. On s'occupe du reste.")
@@ -944,7 +857,7 @@ class Studio(TkinterDnD.Tk):
                 highlightthickness=1, highlightbackground=SOFT_LINE)
             choix[val].pack(side="left", padx=3, ipady=4)
 
-        def colorer(*_):   # Tk garde le meme texte, choisi ou non: gris fonce sur l'accent, illisible
+        def colorer(*_):
             for val, rb in choix.items():
                 rb.configure(fg="#FFFFFF" if val == self.qualite.get() else TXT2)
         self.qualite.trace_add("write", colorer)
@@ -971,8 +884,6 @@ class Studio(TkinterDnD.Tk):
 
         choix = tk.Frame(ligne, bg=SOFT)
         choix.pack(side="right", padx=10)
-        # « jpeg » et « jpg » sont le meme format: deux entrees dans la liste proposaient un
-        # reencodage qui ne change rien
         src_ext = f.suffix.lower().lstrip(".").replace("jpeg", "jpg")
         cibles = [e for e in convert.targets_for(f) if e not in ("jpeg", src_ext)]
         var = tk.StringVar(value=cibles[0])
@@ -991,7 +902,6 @@ class Studio(TkinterDnD.Tk):
                            convert.convert(f, dst, quality=qualite, progress=cb)))
         self._lancer(taches, "On convertit vos fichiers...")
 
-    # ---------------- panneau : redimensionner
     def _p_taille(self, p):
         self._entete(p, "Redimensionner",
                      "Déplacez le curseur pour agrandir ou réduire. Les proportions restent justes.")
@@ -1010,9 +920,6 @@ class Studio(TkinterDnD.Tk):
         self.cv_taille = tk.Canvas(gauche, height=340, bg=SOFT, highlightbackground=SOFT_LINE,
                                    highlightthickness=1)
         self.cv_taille.pack(fill="x")
-        # redessin seul: <Configure> appelait _maj_taille(), qui recalculait la taille depuis
-        # le curseur en %, un simple redimensionnement de fenetre effacait la valeur tapee
-        # (1234 x 300 redevenait 1230 x 984)
         self.cv_taille.bind("<Configure>", lambda _e: self._redessiner_taille())
 
         reg = carte(droite, bg=SOFT, bordure=SOFT_LINE)
@@ -1023,7 +930,6 @@ class Studio(TkinterDnD.Tk):
         self.lbl_echelle = label(haut, "100 %", 12, ACCENT, "bold", SOFT)
         self.lbl_echelle.pack(side="right")
         self.echelle = tk.IntVar(value=100)
-        # au-dela de 65 500 px de cote, aucun JPEG ne peut etre ecrit: on ne le propose pas
         pct_max = max(110, min(400, int(MAX_COTE * 100 / max(w0, h0))))
         self.echelle_max = pct_max
         tk.Scale(reg, from_=10, to=pct_max, orient="horizontal", variable=self.echelle, showvalue=False,
@@ -1048,7 +954,7 @@ class Studio(TkinterDnD.Tk):
             e = tk.Entry(bloc, textvariable=var, width=7, font=mono(11), bg=CARD, fg=TXT, relief="flat",
                          highlightthickness=1, highlightbackground=SOFT_LINE, justify="center")
             e.pack(ipady=5)
-            for evt in ("<Return>", "<KP_Enter>", "<FocusOut>"):   # taper une taille doit compter
+            for evt in ("<Return>", "<KP_Enter>", "<FocusOut>"):
                 e.bind(evt, lambda _e, c=cote: self._taille_saisie(c))
         self.ratio = tk.BooleanVar(value=True)
         self.ratio.trace_add("write", lambda *_: self._taille_saisie("w"))
@@ -1056,7 +962,7 @@ class Studio(TkinterDnD.Tk):
                        font=police(10), activebackground=SOFT, selectcolor=CARD,
                        highlightthickness=0, cursor="hand2").pack(anchor="w", padx=14, pady=(0, 10))
 
-        if len(lot) > 1:   # en lot, ce sont les % qui s'appliquent, pas les pixels tapes
+        if len(lot) > 1:
             label(droite, f"Les {len(lot)} fichiers sont redimensionnés au même\n"
                           f"pourcentage, pas à la même taille en pixels.",
                   8, MUTED, justify="left").pack(anchor="w", pady=(8, 0))
@@ -1069,8 +975,6 @@ class Studio(TkinterDnD.Tk):
         self._maj_taille()
 
     def _taille_saisie(self, cote):
-        """Valide ce qui est tape dans Largeur/Hauteur : nombre correct, proportions recalculees,
-        curseur et apercu remis d'accord. Sans ca, taper une taille ne faisait rien du tout."""
         if not hasattr(self, "var_w") or getattr(self, "_saisie", False):
             return
         w0, h0 = self.infos.get("width"), self.infos.get("height")
@@ -1084,7 +988,7 @@ class Studio(TkinterDnD.Tk):
             self._toast("Largeur et hauteur : un nombre de pixels.")
             self._maj_taille()
             return
-        v = max(1, min(MAX_COTE, v))     # limite d'ecriture des formats image
+        v = max(1, min(MAX_COTE, v))
         avant = (self.var_w.get(), self.var_h.get())
         if self.ratio.get():
             if cote == "w":
@@ -1092,13 +996,11 @@ class Studio(TkinterDnD.Tk):
             else:
                 h, w = v, max(1, round(w0 * v / h0))
         else:
-            # l'autre champ peut contenir n'importe quoi (l'utilisateur y tape aussi):
-            # int() brut levait une ValueError non rattrapee, invisible dans un .exe
             w = v if cote == "w" else _px(self.var_w.get(), w0)
             h = v if cote == "h" else _px(self.var_h.get(), h0)
         pct = w * 100 / w0
 
-        self._saisie = True             # on ecrit dans les champs et le curseur: pas de retour de flamme
+        self._saisie = True
         try:
             self.var_w.set(str(w))
             self.var_h.set(str(h))
@@ -1108,7 +1010,7 @@ class Studio(TkinterDnD.Tk):
         finally:
             self._saisie = False
         self._differer_apercu(w, h, pct)
-        if (str(w), str(h)) != avant:    # pas de message quand on quitte un champ sans rien changer
+        if (str(w), str(h)) != avant:
             self._toast(f"Taille réglée : {w} × {h} px")
 
     def _taille_origine(self):
@@ -1116,14 +1018,11 @@ class Studio(TkinterDnD.Tk):
         self._maj_taille()
 
     def _differer_apercu(self, w, h, pct):
-        """Le curseur envoie une rafale d'evenements: un LANCZOS par evenement fait ramer."""
         if getattr(self, "_redessin", None):
             self.after_cancel(self._redessin)
         self._redessin = self.after(90, lambda: self._dessiner_apercu_taille(w, h, pct))
 
     def _redessiner_taille(self):
-        """Redessine SANS toucher aux chiffres. C'est ce que <Configure> doit appeler: la
-        taille affichee est celle des champs, pas celle que le curseur recalculerait."""
         w0 = self.infos.get("width")
         if not w0 or not hasattr(self, "var_w"):
             return
@@ -1131,13 +1030,11 @@ class Studio(TkinterDnD.Tk):
         self._differer_apercu(w, h, w * 100 / w0)
 
     def _maj_taille(self, _v=None):
-        """Rafraichit chiffres + apercu depuis le CURSEUR. A n'appeler que quand le curseur
-        bouge: c'est lui qui fait autorite ici, et il ecrase ce qui a ete tape."""
         if getattr(self, "_saisie", False):
-            return                      # c'est nous qui ecrivons dans les champs, pas l'utilisateur
+            return
         w0, h0 = self.infos.get("width"), self.infos.get("height")
         if not w0 or not h0:
-            return          # « Tout effacer » pendant qu'un evenement etait en attente
+            return
         pct = self.echelle.get()
         w, h = max(1, round(w0 * pct / 100)), max(1, round(h0 * pct / 100))
         self.var_w.set(str(w))
@@ -1146,40 +1043,31 @@ class Studio(TkinterDnD.Tk):
         self._differer_apercu(w, h, pct)
 
     def _dessiner_apercu_taille(self, w, h, pct):
-        """Apercu honnete: la photo ENTIERE, jamais recadree, et le cadre pointille de sa taille
-        d'origine ancre au meme coin. C'est le rapport entre les deux qui montre l'agrandissement."""
         cv = self.cv_taille
         if not cv.winfo_exists():
-            return                      # panneau change entre la demande et le redessin
+            return
         cv.delete("all")
         im = self.apercu_taille
         if im is None:
             return
         larg_cv = cv.winfo_width()
-        larg_cv = larg_cv if larg_cv > 100 else 600   # pas encore affiche: Tk renvoie 1
+        larg_cv = larg_cv if larg_cv > 100 else 600
         boite_l, boite_h = larg_cv - 24, 280
         w0, h0 = self.infos.get("width"), self.infos.get("height")
 
-        # une seule echelle pour les deux rectangles, choisie pour que le plus grand remplisse
-        # le cadre: la photo reste lisible, et c'est le pointille qui retrecit quand on agrandit
         ech = min(boite_l / max(w, w0), boite_h / max(h, h0))
         vl, vh = max(1, round(w * ech)), max(1, round(h * ech))
         ol, oh = max(1, round(w0 * ech)), max(1, round(h0 * ech))
-        # une seule image a l'ecran: on remplace la precedente au lieu de l'empiler. Empilees,
-        # 100 pas de curseur retenaient 38 Mo qui n'etaient rendus qu'en changeant de panneau.
         photo = self._photo_taille = ImageTk.PhotoImage(sur_damier(im.resize((vl, vh), Image.LANCZOS)))
-        # les deux tailles partagent leur coin haut-gauche: on compare deux rectangles
         x0 = larg_cv // 2 - max(vl, ol) // 2
         y0 = 10 + boite_h // 2 - max(vh, oh) // 2
         cv.create_image(x0, y0, image=photo, anchor="nw")
 
-        if pct != 100:   # cadre pointille = la taille d'origine, avec son etiquette: sans elle
-            for couleur, larg in (("#FFFFFF", 3), (ACCENT, 1)):   # personne ne devine ce que c'est
+        if pct != 100:
+            for couleur, larg in (("#FFFFFF", 3), (ACCENT, 1)):
                 cv.create_rectangle(x0, y0, x0 + ol, y0 + oh, outline=couleur, width=larg,
                                     dash=(6, 4))
             txt = "taille d'origine"
-            # sous le cadre s'il reste de la place (agrandissement), sinon dans son bas: au-dessus
-            # (y0 - 11) elle sortait du canevas des qu'on reduisait, coupee en haut de l'apercu
             ty = y0 + oh + 11 if oh + 24 < max(vh, oh) else y0 + oh - 11
             cv.create_rectangle(x0 + 3, ty - 9, x0 + 11 * len(txt), ty + 9, fill="#FFFFFF", outline="")
             cv.create_text(x0 + 8, ty, text=txt, anchor="w", font=mono(9), fill=ACCENT)
@@ -1209,7 +1097,6 @@ class Studio(TkinterDnD.Tk):
             return
         self._lancer(taches, "On redimensionne vos fichiers...")
 
-    # ---------------- panneau : netteté
     def _p_nettete(self, p):
         self._entete(p, "Améliorer la netteté",
                      "Une seule action. Votre image d'origine n'est jamais modifiée.")
@@ -1223,7 +1110,7 @@ class Studio(TkinterDnD.Tk):
 
         gauche, droite = self._deux_colonnes(p)
         self.src_nettete = ouvrir_image(lot[0])
-        self._centre_net = None       # nouvelle image, nouveau point a viser
+        self._centre_net = None
         cadre = carte(gauche, bg=SOFT, bordure=SOFT_LINE)
         cadre.pack(fill="x")
         avant, apres = self._calculer_nettete(2, 60)
@@ -1262,27 +1149,15 @@ class Studio(TkinterDnD.Tk):
         self._zone_progression(droite, compact=True)
 
     def _calculer_nettete(self, scale, force):
-        """Aperçu à 100 % du FICHIER PRODUIT : on découpe dans l'image d'origine le morceau
-        qui remplira exactement le cadre une fois agrandi × scale, puis on lui applique
-        affiner(), la fonction qu'utilise enhance(). Ce sont donc de vrais pixels de sortie.
-
-        Une vignette de l'image entière ne pouvait pas dire la vérité : le rayon de
-        l'UnsharpMask se compte en pixels, l'appliquer à 440 px de large donnait un résultat
-        sans rapport avec le fichier (écart RMS 5,6, la taille de l'effet lui-même)."""
         im = self.src_nettete
         if im is None:
             return None, None
         x, y, cl, ch = self.cadre_nettete(scale)
         morceau = convert._en_rvb(im.crop((x, y, x + cl, y + ch)))
-        # « avant » = le meme morceau agrandi sans nettete: les deux volets ont la meme taille
-        # et la meme echelle, seul l'accentuation les separe
         avant = morceau if scale == 1 else morceau.resize((cl * scale, ch * scale), Image.LANCZOS)
         return avant, convert.affiner(morceau, scale, force)
 
     def cadre_nettete(self, scale):
-        """Le rectangle (x, y, largeur, hauteur) prélevé dans l'image d'origine pour l'aperçu.
-        Le point visé est calculé une seule fois : sinon le cadrage sauterait d'un coin à
-        l'autre dès qu'on bouge un curseur."""
         im = self.src_nettete
         bl, bh = boite_apercu(self)
         cl = min(im.width, max(16, bl // scale))
@@ -1323,7 +1198,6 @@ class Studio(TkinterDnD.Tk):
                            convert.enhance(f, dst, scale=echelle, force=force, progress=cb)))
         self._lancer(taches, "On améliore vos images...")
 
-    # ---------------- panneau : enlever le fond
     def _p_fond(self, p):
         self._entete(p, "Enlever le fond", "Faites glisser la poignée pour comparer avant et après.")
         if not self.fichiers:
@@ -1361,8 +1235,6 @@ class Studio(TkinterDnD.Tk):
         if not convert.modele_pret():
             note = carte(droite, bg=ACCENT_PALE, bordure=ACCENT_PALE)
             note.pack(fill="x", pady=(0, 10))
-            # le chiffre vient de convert.py: l'interface annoncait 4,7 Mo (reste du petit
-            # modele u2netp, rejete) pour un fichier de 176 Mo, soit 37 fois moins que la realite
             label(note, f"Premier détourage : téléchargement\nautomatique du modèle "
                         f"({convert.TAILLE_MODELE} Mo).\nUne seule fois, puis c'est instantané.",
                   9, ACCENT_DARK, justify="left", bg=ACCENT_PALE).pack(padx=12, pady=10)
@@ -1381,7 +1253,6 @@ class Studio(TkinterDnD.Tk):
                            convert.remove_background(f, dst, fond=fond, adoucissement=adoucir, progress=cb)))
         self._lancer(taches, "On détoure vos images...")
 
-    # ---------------- briques communes aux panneaux Archives et Sécurité
     def _icone(self, parent, glyphe, fond, encre, cote=46, bg=CARD):
         ico = tk.Canvas(parent, width=cote, height=cote, bg=bg, highlightthickness=0)
         rond_rect(ico, 0, 0, cote - 1, cote - 1, r=13, fill=fond, outline="")
@@ -1389,10 +1260,6 @@ class Studio(TkinterDnD.Tk):
         return ico
 
     def _tableau(self, parent, colonnes, lignes_max=12, nb=0):
-        """Liste ttk.Treeview dans une carte, avec un bandeau d'en-tête dessiné comme la
-        maquette (les en-têtes natifs du thème Windows ignorent nos couleurs).
-        colonnes : [(titre, largeur ou None pour celle qui s'étire, ancre « w »/« e »)] ;
-        la 1re est la colonne #0 (l'arborescence)."""
         cadre = carte(parent, bg=CARD, bordure=LINE)
         cadre.pack(fill="both", expand=True, pady=(14, 0))
         tete = tk.Frame(cadre, bg=SOFT)
@@ -1401,7 +1268,7 @@ class Studio(TkinterDnD.Tk):
             tete.grid_columnconfigure(i, weight=0 if larg else 1, minsize=(larg or 0) + (6 if i == 0 else 0))
             label(tete, titre, 9, MUTED, "bold", SOFT).grid(
                 row=0, column=i, sticky=ancre, padx=(18 if i == 0 else 4, 4), pady=7)
-        tete.grid_columnconfigure(len(colonnes), minsize=18)       # place de la barre de defilement
+        tete.grid_columnconfigure(len(colonnes), minsize=18)
         tk.Frame(cadre, bg=SOFT_LINE, height=1).pack(fill="x")
         corps = tk.Frame(cadre, bg=CARD)
         corps.pack(fill="both", expand=True)
@@ -1419,7 +1286,6 @@ class Studio(TkinterDnD.Tk):
         arbre.tag_configure("dossier", font=police(10, "bold"))
         return arbre
 
-    # ---------------- panneau : archives
     def _p_archives(self, p):
         self._entete(p, "Archives",
                      "Ouvrez un .zip pour l'extraire, ou rassemblez des fichiers et dossiers "
@@ -1503,8 +1369,6 @@ class Studio(TkinterDnD.Tk):
               8, MUTED, justify="left").pack(anchor="w", pady=(10, 0))
 
     def _remplir_arbre_zip(self, arbre, contenu):
-        """Arborescence dossiers / fichiers. Les iid sont des numéros : un nom de membre peut
-        contenir n'importe quel caractère, Tcl n'a pas à l'interpréter."""
         self._membre_iid = {}
         noeuds = {"": ""}
 
@@ -1516,7 +1380,7 @@ class Studio(TkinterDnD.Tk):
                     iid = arbre.insert(noeuds[cle], "end", text=f"{parts[i]}/", open=True,
                                        tags=("dossier",))
                     noeuds[sous] = iid
-                    self._membre_iid[iid] = sous     # un dossier emporte tout son contenu
+                    self._membre_iid[iid] = sous
                 cle = sous
             return noeuds[cle]
 
@@ -1524,7 +1388,7 @@ class Studio(TkinterDnD.Tk):
             parts = [m for m in e["nom"].replace("\\", "/").split("/") if m]
             if not parts:
                 continue
-            if e["refus"]:            # a la racine, nom complet: pas de faux dossier « ../ »
+            if e["refus"]:
                 iid = arbre.insert("", "end", text=f"{e['nom']}  · refusé : {e['refus']}",
                                    values=(poids(e["taille"]), ""), tags=("attenue",))
                 self._membre_iid[iid] = e["nom"]
@@ -1594,10 +1458,7 @@ class Studio(TkinterDnD.Tk):
                    petit=True).pack(side="left")
         self.etat_sauve.configure(text="Extrait" if rapport.extraits else "")
 
-    # ---------------- archives : creer un zip
     def _recevoir_archives(self, chemins):
-        """Uniquement des zips: on ouvre le premier pour l'extraire. Sinon on archive le tout
-        (un zip parmi d'autres fichiers est archive avec eux)."""
         if self._occupe() or not chemins:
             return
         if all(p.suffix.lower() == ".zip" and p.is_file() for p in chemins):
@@ -1623,7 +1484,7 @@ class Studio(TkinterDnD.Tk):
         if plus:
             dest = self.zip_cree
             self._recevoir_archives(self.a_archiver + [p for p in plus if p not in self.a_archiver])
-            self.zip_cree = dest          # garder le nom de zip deja choisi
+            self.zip_cree = dest
             self.lbl_dest.configure(text=str(dest))
 
     def _p_creer_zip(self, p):
@@ -1640,7 +1501,7 @@ class Studio(TkinterDnD.Tk):
                  font=mono(9), fg=MUTED, bg=CARD).pack(anchor="w")
         bouton(tete, "Ajouter", self._ajouter_a_archiver, petit=True).pack(side="right", padx=14)
         arbre = self._tableau(gauche, [("Nom", None, "w"), ("Taille", 110, "e")], nb=n)
-        for c in lot:     # pas de taille pour un dossier: le parcourir ici figerait la fenetre
+        for c in lot:
             dossier = c.is_dir()
             arbre.insert("", "end", text=f"  {c.name}{os.sep if dossier else ''}",
                          values=("dossier" if dossier else poids(c.stat().st_size),),
@@ -1666,7 +1527,7 @@ class Studio(TkinterDnD.Tk):
                                          initialdir=str(self.zip_cree.parent),
                                          initialfile=self.zip_cree.name, confirmoverwrite=False,
                                          filetypes=[("Archives zip", "*.zip")])
-        if c:     # nom deja pris: compresser() numerote, il n'ecrase jamais
+        if c:
             self.zip_cree = pathlib.Path(c)
             self.lbl_dest.configure(text=str(self.zip_cree))
 
@@ -1691,7 +1552,6 @@ class Studio(TkinterDnD.Tk):
         if self.zip_ouvert and not self._occupe():
             self._ouvrir_zip_medias(self.zip_ouvert, vers="convert")
 
-    # ---------------- panneau : analyse de sécurité
     def _p_securite(self, p):
         self._entete(p, "Analyse de sécurité", "Choisissez un dossier : Windows Defender l'analyse, "
                                                "puis quelques signaux simples sont vérifiés.")
@@ -1775,8 +1635,6 @@ class Studio(TkinterDnD.Tk):
             gauche, [("Gravité", 130, "w"), ("Fichier", 200, "w"), ("Raison", None, "w")],
             lignes_max=12, nb=len(r.signaux))
         arbre.configure(selectmode="browse")
-        # couleur de la gravite sur toute la ligne (un Treeview ne colore pas une seule cellule);
-        # « A verifier » reste en noir: c'est le niveau le plus courant, il ne doit pas crier
         arbre.tag_configure(securite.MENACE, foreground=ROUGE)
         arbre.tag_configure(securite.SUSPECT, foreground=AMBRE)
         self._signal_iid = {}
@@ -1789,7 +1647,6 @@ class Studio(TkinterDnD.Tk):
                                values=(str(rel), s.raison), tags=(s.gravite,))
             self._signal_iid[iid] = s
         arbre.bind("<Double-1>", lambda _e: self._ouvrir_emplacement())
-        # la raison est souvent plus longue que sa colonne: la ligne choisie est lue en entier ici
         self.lbl_detail = label(gauche, "Cliquez sur une ligne pour lire le détail.", 9, TXT2,
                                 justify="left", wraplength=560, anchor="w")
         self.lbl_detail.pack(fill="x", pady=(8, 0))
@@ -1844,7 +1701,6 @@ class Studio(TkinterDnD.Tk):
         else:
             ouvrir_dossier(chemin if chemin.is_dir() else chemin.parent)
 
-    # ---------------- progression et file d'attente
     def _zone_progression(self, parent, compact=False):
         self.zone_etat = tk.Frame(parent, bg=CARD)
         self.zone_etat.pack(fill="x", padx=0 if compact else 30, pady=(14, 20))
@@ -1863,14 +1719,11 @@ class Studio(TkinterDnD.Tk):
         if f > 0:
             self.anneau.create_arc(6, 6, 60, 60, start=90, extent=-359.9 * f, style="arc",
                                    outline=ACCENT, width=5)
-        # une seule instruction Pillow peut durer 30 s: un point qui tourne dit que ca travaille,
-        # sinon l'anneau fige a 30 % donne l'impression que l'appli est plantee
         self.anneau.create_arc(6, 6, 60, 60, start=self.angle, extent=-26, style="arc",
                                outline=ACCENT_PALE if f else ACCENT, width=5)
         self.anneau.create_text(33, 33, text=f"{int(f * 100)} %", font=police(10, "bold"), fill=TXT)
 
     def _tourner(self):
-        """Fait avancer le point qui tourne, tant qu'un traitement est en cours."""
         if not self.occupe:
             return
         self.angle = (self.angle - 11) % 360
@@ -1888,8 +1741,6 @@ class Studio(TkinterDnD.Tk):
             self.jauge.create_rectangle(0, 1, max(4, w * f), 7, fill=ACCENT, outline="")
 
     def _prechauffer(self):
-        """Filet de securite: normalement le modele est deja charge (demarrage de l'appli).
-        S'il ne l'est pas encore, on montre l'attente au lieu d'un bouton qui ne repond pas."""
         if convert.modele_charge():
             return
         self.phase = ("téléchargement du modèle, une seule fois" if not convert.modele_pret()
@@ -1898,16 +1749,14 @@ class Studio(TkinterDnD.Tk):
         self.txt_etat.configure(text="Préparation du détourage...", fg=TXT2)
         self.txt_etat.pack()
         self.sous_etat.pack()
-        # le bouton reste cliquable: un clic anticipe attend le modele dans la tache de fond,
-        # au lieu de laisser l'utilisateur devant un bouton gris qui ne repond pas
         self.chrono = True
         self._tic()
 
         gen = self.gen
 
         def travail():
-            def avance(frac):   # _tic() relit self.phase chaque seconde: 176 Mo sans chiffre
-                self.phase = f"téléchargement du modèle · {int(frac * 100)} %"   # = barre morte
+            def avance(frac):
+                self.phase = f"téléchargement du modèle · {int(frac * 100)} %"
             try:
                 convert.precharger_modele(avance)
                 self.msgs.put(("pret", None, None, gen))
@@ -1918,17 +1767,15 @@ class Studio(TkinterDnD.Tk):
 
     def _tic(self, gen=None):
         if not self.chrono or (gen is not None and gen != self.gen):
-            return      # panneau change: ce chrono-la n'a plus lieu d'etre
+            return
         gen = self.gen
         try:
             self.sous_etat.configure(text=f"{self.phase} \u00b7 {int(time.time() - self.debut)} s")
         except tk.TclError:
-            return  # panneau change pendant le chargement
+            return
         self.after(1000, lambda: self._tic(gen))
 
     def _annuler(self):
-        """Arrête le traitement en cours. La maquette prévoit ce bouton et il n'existait pas :
-        une conversion vidéo partie pour vingt minutes ne se réglait qu'en tuant l'appli."""
         if not self.occupe:
             return
         self.btn_annuler.configure(state="disabled", text="Annulation...")
@@ -1936,12 +1783,9 @@ class Studio(TkinterDnD.Tk):
         convert.annuler()
 
     def _lancer(self, taches, message, fin=None):
-        """taches : liste de (nom affiché, fichier source, fonction(callback) -> chemin produit).
-        fin(produits) remplace _succes() pour les outils qui ne produisent pas une image
-        (Archives rend un archives.Rapport, Sécurité un securite.Resultat)."""
         if not taches or self.occupe:
             return
-        convert.reprendre()                 # efface une annulation precedente
+        convert.reprendre()
         self.occupe = True
         self._fin = fin
         self.sources = [src for _n, src, _f in taches]
@@ -1959,7 +1803,7 @@ class Studio(TkinterDnD.Tk):
         self.jauge.pack(fill="x", pady=(10, 0))
         self.btn_annuler.configure(state="normal", text="Annuler")
         self.btn_annuler.pack(pady=(10, 0))
-        self.page.voir(self.zone_etat)      # sinon elle reste sous la ligne de flottaison
+        self.page.voir(self.zone_etat)
         self._dessiner_anneau(0)
         self._tourner()
         self.after(30, lambda: self._dessiner_jauge(0))
@@ -1982,7 +1826,7 @@ class Studio(TkinterDnD.Tk):
                 except Exception as e:
                     self.msgs.put(("erreur", str(e), nom, gen))
                     return
-                if convert.annulation_demandee():   # arret demande entre deux fichiers
+                if convert.annulation_demandee():
                     self.msgs.put(("annule", produits, nom, gen))
                     return
                 self.msgs.put(("avance", (i + 1) / len(taches), nom, gen))
@@ -1991,14 +1835,12 @@ class Studio(TkinterDnD.Tk):
         threading.Thread(target=travail, daemon=True).start()
 
     def _pomper(self):
-        """Increvable: une exception ici (widget detruit, bug dans un handler) ne doit jamais
-        arreter la boucle, sinon plus aucune operation ne se termine jusqu'a redemarrage."""
         try:
             while True:
                 genre, charge, nom, gen = self.msgs.get_nowait()
                 if gen is not None and gen != self.gen:
-                    continue          # message d'un panneau qu'on a quitte
-                if genre == "zip":    # gen None: un zip depose vaut pour tous les panneaux
+                    continue
+                if genre == "zip":
                     self._zip_pret(charge)
                 elif genre == "avance":
                     self._dessiner_anneau(charge)
@@ -2024,7 +1866,7 @@ class Studio(TkinterDnD.Tk):
         except queue.Empty:
             pass
         except tk.TclError:
-            pass                      # panneau change pendant l'operation
+            pass
         except Exception as e:
             self.occupe = self.chrono = False
             print("erreur dans la boucle de messages:", e)
@@ -2032,14 +1874,10 @@ class Studio(TkinterDnD.Tk):
             self._pompe = self.after(60, self._pomper)
 
     def _fermer(self):
-        """Fermer la fenetre doit arreter ffmpeg: le thread de travail meurt avec Python, pas
-        le processus enfant, qui continuait a mouliner et a ecrire son fichier dans le vide."""
         self.chrono = False
         if self.occupe:
             convert.annuler()
         self._pompe = None
-        # tous les rendez-vous en attente (pompe, chrono, toasts, redessins) meurent avec la
-        # fenetre: sinon Tk crache un « invalid command name » par callback orphelin
         for ident in self.tk.splitlist(self.tk.call("after", "info")):
             try:
                 self.after_cancel(ident)
@@ -2049,20 +1887,17 @@ class Studio(TkinterDnD.Tk):
         self.destroy()
 
     def _nettoyer_zips(self):
-        """Les medias extraits des zips deposes n'ont plus de raison d'etre: les resultats ont
-        ete ecrits a cote du zip (dossier_sortie), jamais dans %TEMP%."""
         for d in self.extractions:
-            if ZIP_TEMP in d.parents:     # garde-fou: on n'efface QUE sous workbench_zip
+            if ZIP_TEMP in d.parents:
                 shutil.rmtree(d, ignore_errors=True)
         for p in [p for p in _ORIGINE_ZIP if ZIP_TEMP in p.parents and not p.exists()]:
             del _ORIGINE_ZIP[p]
         try:
-            ZIP_TEMP.rmdir()              # seulement s'il est vide
+            ZIP_TEMP.rmdir()
         except OSError:
             pass
 
     def _ranger_progression(self):
-        """Etat de repos commun a la fin, a l'echec et a l'annulation."""
         self.occupe = self.chrono = False
         self._fin = None
         convert.reprendre()
@@ -2078,7 +1913,6 @@ class Studio(TkinterDnD.Tk):
         self.sous_etat.configure(text=message[:200])
 
     def _annule_fini(self, produits):
-        """Une annulation n'est pas une panne: on dit ce qui a quand meme ete ecrit."""
         self._ranger_progression()
         self.txt_etat.configure(text="Traitement annulé", fg=TXT2)
         n = len(produits)
@@ -2113,11 +1947,7 @@ class Studio(TkinterDnD.Tk):
         self._fenetre_resultat(produits)
 
     def _fenetre_resultat(self, produits):
-        """Confirmation en grand, pour tous les outils. En petit dans la colonne de droite,
-        on ne voyait pas que le nouveau fichier existait."""
         produit = produits[0]
-        # la source du PREMIER produit, pas self.fichiers[0]: la netteté et le détourage ne
-        # traitent que les images, et comparer une vidéo à une photo détourée n'a aucun sens
         sources = getattr(self, "sources", None) or self.fichiers
         src = sources[0] if sources else None
         f = tk.Toplevel(self, bg=CARD)
@@ -2125,7 +1955,7 @@ class Studio(TkinterDnD.Tk):
         f.configure(bg=CARD)
         f.transient(self)
         f.lift()
-        f.focus_force()   # la fenetre principale peut etre en topmost, sinon celle-ci passe derriere
+        f.focus_force()
 
         n = len(produits)
         total = sum(p.stat().st_size for p in produits)
@@ -2139,7 +1969,7 @@ class Studio(TkinterDnD.Tk):
             avant = ouvrir_image(src, (560, 360)) if src else None
             apres = ouvrir_image(produit, (560, 360))
         except Exception:
-            avant = apres = None      # image demesuree, format exotique: la confirmation reste
+            avant = apres = None
         i0, i1 = (convert.probe(src) if src else {}), convert.probe(produit)
         if i0.get("width") and i1.get("width") and (i0["width"], i0["height"]) != (i1["width"], i1["height"]):
             label(f, f"Votre image est passée de {i0['width']} × {i0['height']} "
@@ -2150,11 +1980,9 @@ class Studio(TkinterDnD.Tk):
                         etiquettes=(f"avant · {i0.get('width')} px",
                                     f"après · {i1.get('width')} px")).pack(padx=20)
         elif apres is not None:
-            # ref portee par la fenetre: dans self.images elle survivait a sa fermeture
             f._photo = ImageTk.PhotoImage(sur_damier(apres))
             tk.Label(f, image=f._photo, bg=CARD, bd=0).pack(padx=20)
 
-        # recapitulatif de la maquette: Format / Dimensions / Poids
         fiche = tk.Frame(f, bg=CARD)
         fiche.pack(fill="x", padx=20, pady=(12, 0))
         dims = f"{i1['width']} × {i1['height']}" if i1.get("width") else "—"
@@ -2180,12 +2008,9 @@ class Studio(TkinterDnD.Tk):
         larg, haut = f.winfo_reqwidth(), f.winfo_reqheight()
         x = self.winfo_rootx() + max(20, (self.winfo_width() - larg) // 2)
         y = self.winfo_rooty() + max(20, (self.winfo_height() - haut) // 3)
-        f.geometry(f"+{x}+{y}")       # toujours par-dessus la fenetre, jamais dans un coin
+        f.geometry(f"+{x}+{y}")
 
-    # ---------------- divers
     def _exporter(self):
-        # shutil.copy2 copie par blocs et garde les dates; write_bytes(read_bytes()) chargeait
-        # le fichier entier en memoire, une video de 4 Go partait en MemoryError
         if not self.resultats:
             return
         if len(self.resultats) == 1:
@@ -2218,8 +2043,6 @@ class Studio(TkinterDnD.Tk):
         self.etat_sauve.configure(text=f"{len(self.resultats)} exportés")
 
     def _toast(self, message):
-        """Le compte a rebours n'efface que SON propre message: sans le jeton, un toast lance
-        avant une reussite effacait le « Enregistré » cinq secondes plus tard."""
         self.etat_sauve.configure(text=message)
         self._jeton_toast = jeton = object()
 
@@ -2231,9 +2054,6 @@ class Studio(TkinterDnD.Tk):
 
 
 def _smoke(app):
-    """Verifie un build: les 6 panneaux se construisent, le modele se charge, un detourage passe,
-    un zip s'extrait, une analyse de securite aboutit.
-    Ecrit le resultat dans un fichier, car un .exe --windowed n'a pas de console."""
     import tempfile, traceback
     journal = pathlib.Path(tempfile.gettempdir()) / "workbench_smoke.txt"
     lignes = []
@@ -2241,7 +2061,6 @@ def _smoke(app):
         for cle in ["accueil"] + [o[0] for o in OUTILS]:
             app._afficher(cle)
             lignes.append(f"panneau {cle} : ok")
-        # les polices livrées à côté du .exe (build.ps1) doivent avoir été chargées
         manquantes = [n for n in ("Geist", "Syne ExtraBold", "JetBrains Mono") if n not in set(tkfont.families())]
         assert not manquantes, f"polices livrées non chargées : {manquantes}"
         lignes.append("polices du portfolio : ok")
@@ -2256,13 +2075,12 @@ def _smoke(app):
         lignes.append(f"detourage : {time.time() - t:.1f}s")
         convert.resize(src, d / "grand.png", width=400)
         lignes.append("redimensionnement : ok")
-        # ffmpeg n'est pas embarque dans le .exe: sans lui, video et son ne marchent pas
         son = d / "son.mp3"
         subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
                         "-i", "sine=frequency=440:duration=1", str(son)], timeout=60)
         convert.convert(son, d / "son.wav")
         lignes.append("ffmpeg (son) : ok")
-        ff = shutil.which("ffmpeg")      # le build doit utiliser SON ffmpeg, pas celui du PATH
+        ff = shutil.which("ffmpeg")
         assert ff and pathlib.Path(sys.executable).parent in pathlib.Path(ff).parents, ff
         lignes.append(f"ffmpeg embarque : {ff}")
         import zipfile
@@ -2284,6 +2102,6 @@ def _smoke(app):
 
 if __name__ == "__main__":
     app = Studio()
-    if "--smoke" in sys.argv:  # check runnable, y compris sur un .exe fraichement construit
+    if "--smoke" in sys.argv:
         app.after(600, lambda: _smoke(app))
     app.mainloop()

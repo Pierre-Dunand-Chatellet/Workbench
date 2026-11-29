@@ -1,5 +1,3 @@
-//! Les panneaux : l'accueil et un panneau par outil. Chacun se redessine entièrement à chaque
-//! image ; son état (curseurs, champs, sélection) vit dans `Etats`.
 use crate::convert::{self, Genre, Info, Qualite, MAX_COTE};
 use crate::dessin::*;
 use crate::fond::{self, Fond};
@@ -11,13 +9,11 @@ use eframe::egui::{self, pos2, vec2, Align, Align2, Color32, FontId, Layout, Rec
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-/// Puces de la zone de dépôt : (texte, encre, fond, bordure).
 type Puce = (&'static str, Color32, Color32, Color32);
 const PUCE_ZIP: Puce = ("ZIP", BRUN, PECHE, PECHE_LINE);
 const PUCES: [Puce; 4] = [("JPG · PNG · HEIC", MUTED, SOFT, SOFT_LINE), ("MP4 · MOV", MUTED, SOFT, SOFT_LINE), ("MP3 · WAV", MUTED, SOFT, SOFT_LINE), PUCE_ZIP];
 const PUCES_COUPER: [Puce; 2] = [("MP4 · MOV · MKV", MUTED, SOFT, SOFT_LINE), ("MP3 · WAV · FLAC", MUTED, SOFT, SOFT_LINE)];
 
-/// Pastille de chaque type de média (image, vidéo, son).
 pub fn teinte(g: Genre) -> Color32 {
     match g {
         Genre::Image => ACCENT_PALE,
@@ -26,7 +22,6 @@ pub fn teinte(g: Genre) -> Color32 {
     }
 }
 
-// ------------------------------------------------------------------ états des panneaux
 #[derive(Default)]
 pub struct Etats {
     pub taille: EtatTaille,
@@ -41,7 +36,6 @@ pub struct Etats {
 
 #[derive(Default)]
 pub struct EtatTaille {
-    /// le fichier pour lequel les champs ci-dessous valent : s'il change, on repart de 100 %
     pour: Option<PathBuf>,
     pct: f32,
     l: String,
@@ -63,7 +57,6 @@ pub struct EtatCouper {
     debut: f32,
     fin: f32,
     precis: bool,
-    /// positions des deux aperçus : mises à jour au relâchement du curseur, pas pendant qu'il glisse
     vu: (f32, f32),
 }
 #[derive(Default)]
@@ -82,7 +75,6 @@ struct LigneZip {
     niveau: usize,
     taille: String,
     date: String,
-    /// nom du membre dans le zip ; un dossier (« photos/ ») emporte tout son contenu
     membre: String,
     attenue: bool,
     dossier: bool,
@@ -101,7 +93,6 @@ pub struct EtatQr {
     ouvert: bool,
     couleur: usize,
     taille: u32,
-    /// (ce qui a servi à le fabriquer, le code ou pourquoi il n'y en a pas)
     code: Option<(String, Result<(TextureHandle, outils::Qr), String>)>,
 }
 impl Default for EtatQr {
@@ -128,7 +119,6 @@ pub struct EtatEmp {
     attendue: String,
 }
 
-// ------------------------------------------------------------------ petites briques
 fn entete(ui: &mut Ui, titre_: &str, sous: &str) {
     ui.label(titre(titre_, 26.0));
     ui.add_space(2.0);
@@ -136,14 +126,12 @@ fn entete(ui: &mut Ui, titre_: &str, sous: &str) {
     ui.add_space(14.0);
 }
 
-/// Une colonne de largeur fixe dans une rangée `horizontal_top`.
 fn colonne(ui: &mut Ui, largeur: f32, contenu: impl FnOnce(&mut Ui)) {
     ui.allocate_ui_with_layout(vec2(largeur, 0.0), Layout::top_down(Align::Min), |ui| {
         ui.set_width(largeur);
         contenu(ui);
     });
 }
-/// Largeur de la colonne de gauche, une fois la colonne de réglages servie.
 fn gauche(ui: &Ui) -> f32 {
     (ui.available_width() - REGLAGES - 20.0).max(240.0)
 }
@@ -152,20 +140,16 @@ fn note(ui: &mut Ui, texte: &str) {
     ui.label(t(texte, 11.5, MUTED));
 }
 
-/// Un nombre de pixels lu dans un champ de saisie. Tolère « 1 234 », « 1234,0 » ; None si
-/// ce n'est pas un nombre.
 fn lire_px(texte: &str) -> Option<u32> {
     let brut: String = texte.chars().filter(|c| !c.is_whitespace()).collect::<String>().replace(',', ".");
     brut.parse::<f64>().ok().filter(|v| v.is_finite()).map(|v| (v.round().max(1.0) as u32).min(MAX_COTE))
 }
 
-/// « 1:05,3 » : au dixième, pour régler un point de coupe.
 fn minutage_fin(s: f32) -> String {
     let d = (s.max(0.0) * 10.0).round() as u64;
     format!("{}:{:02},{}", d / 600, d / 10 % 60, d % 10)
 }
 
-/// Bouton à bascule (qualité, type de QR code) : plein quand il est choisi.
 fn bascule(ui: &mut Ui, texte: &str, choisi: bool) -> bool {
     let b = egui::Button::new(t(texte, 13.0, if choisi { BLANC } else { TXT2 })).fill(if choisi { ACCENT } else { SOFT }).stroke(Stroke::new(1.0, if choisi { ACCENT } else { SOFT_LINE })).corner_radius(0);
     ui.scope(|ui| {
@@ -175,7 +159,6 @@ fn bascule(ui: &mut Ui, texte: &str, choisi: bool) -> bool {
     .inner
 }
 
-/// Bandeau d'en-tête d'un tableau : (titre, largeur ; None = la colonne qui s'étire).
 fn tete_tableau(ui: &mut Ui, colonnes: &[(&str, Option<f32>)]) -> Vec<Rect> {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
     ui.painter().rect_filled(rect, 0, SOFT);
@@ -185,7 +168,6 @@ fn tete_tableau(ui: &mut Ui, colonnes: &[(&str, Option<f32>)]) -> Vec<Rect> {
     }
     cellules
 }
-/// Découpe une ligne en cellules ; marge de 12 px à gauche et à droite, 10 px entre colonnes.
 fn cellules(ligne: Rect, colonnes: &[(&str, Option<f32>)]) -> Vec<Rect> {
     let fixes: f32 = colonnes.iter().filter_map(|c| c.1).sum::<f32>() + 10.0 * (colonnes.len() - 1) as f32;
     let reste = (ligne.width() - 24.0 - fixes).max(40.0);
@@ -200,7 +182,6 @@ fn cellules(ligne: Rect, colonnes: &[(&str, Option<f32>)]) -> Vec<Rect> {
         })
         .collect()
 }
-/// Texte d'une cellule, coupé net au bord de sa colonne.
 fn cellule(ui: &Ui, c: Rect, texte: &str, police: FontId, encre: Color32, a_droite: bool) {
     let p = ui.painter().with_clip_rect(c);
     if a_droite {
@@ -210,7 +191,6 @@ fn cellule(ui: &Ui, c: Rect, texte: &str, police: FontId, encre: Color32, a_droi
     }
 }
 
-/// Arborescence dossiers / fichiers d'un zip, dans l'ordre de l'archive.
 fn lignes_zip(contenu: &[archives::Entree]) -> Vec<LigneZip> {
     struct Noeud {
         ligne: Option<LigneZip>,
@@ -247,7 +227,6 @@ fn lignes_zip(contenu: &[archives::Entree]) -> Vec<LigneZip> {
         let date = e.date.map(|d| format!("{:02}/{:02}/{} {:02}:{:02}", d.2, d.1, d.0, d.3, d.4)).unwrap_or_default();
         let fichier = |texte: String, attenue: bool| LigneZip { texte, niveau: 0, taille: poids(e.taille), date: date.clone(), membre: e.nom.clone(), attenue, dossier: false };
         if let Some(r) = &e.refus {
-            // à la racine, nom complet : pas de faux dossier « ../ »
             ajouter(&mut noeuds, 0, fichier(format!("{}  · refusé : {r}", e.nom), true));
         } else if e.dossier {
             dossier(&mut noeuds, &morceaux);
@@ -287,7 +266,6 @@ impl App {
         }
     }
 
-    /// Bandeau « N fichiers en attente » + boutons Ajouter / Tout effacer.
     fn barre_fichiers(&mut self, ui: &mut Ui, mot: &str, n: usize, precision: &str) {
         let (mut ajouter, mut vider) = (false, false);
         ui.horizontal(|ui| {
@@ -310,7 +288,6 @@ impl App {
         }
     }
 
-    /// Zone de dépôt des outils média ; un clic ouvre la boîte « Choisir des fichiers ».
     fn depot_medias(&mut self, ui: &mut Ui, puces: &[Puce]) {
         if zone_depot(ui, "Glissez vos fichiers ici", "ou cliquez pour les choisir sur votre ordinateur", puces) {
             let choisis = self.choisir_medias();
@@ -318,7 +295,6 @@ impl App {
         }
     }
 
-    /// Aperçu d'un fichier dans une carte, avec sa légende.
     fn carte_apercu(&mut self, ui: &mut Ui, chemin: &Path, legende: &str, hauteur: f32) {
         let tex = self.apercu(chemin, 900, None);
         let rate = self.apercu_rate(chemin, 900);
@@ -341,7 +317,6 @@ impl App {
         });
     }
 
-    // ---------------- panneau : accueil
     fn p_accueil(&mut self, ui: &mut Ui) {
         entete(ui, "Que voulez-vous faire ?", "Déposez un fichier ou un dossier : seuls les outils qui s'y appliquent restent allumés. Ou choisissez directement un outil.");
         let n = self.depot.len();
@@ -376,7 +351,6 @@ impl App {
                 for o in rangee {
                     let compte = self.depot.iter().filter(|d| accepte(o.cle, d)).count();
                     let eteint = n > 0 && compte == 0;
-                    // dépôt mélangé : dire sur combien d'éléments l'outil agira
                     let sous = if eteint {
                         o.refus.to_string()
                     } else if n > 0 && compte < n {
@@ -393,7 +367,6 @@ impl App {
                     let p = ui.painter().with_clip_rect(rect.shrink(8.0));
                     p.text(coin + vec2(2.0, 56.0), Align2::LEFT_CENTER, o.titre, police_gras(16.0), if eteint { MUTED } else { TXT });
                     p.text(coin + vec2(2.0, 78.0), Align2::LEFT_CENTER, sous, FontId::proportional(12.0), MUTED);
-                    // une tuile grisée répond quand même : ouvrir_outil dit pourquoi
                     if r.on_hover_cursor(if eteint { egui::CursorIcon::Default } else { egui::CursorIcon::PointingHand }).clicked() {
                         clic = Some(o.cle);
                     }
@@ -405,11 +378,9 @@ impl App {
             self.ouvrir_outil(cle);
         }
         ui.add_space(10.0);
-        // ne promettre que ce que l'appli fait : pas d'annulation après coup, l'original jamais touché
         note(ui, "Vos fichiers d'origine ne sont jamais modifiés : chaque outil écrit une nouvelle copie à côté.");
     }
 
-    // ---------------- panneau : convertir
     fn p_convertir(&mut self, ui: &mut Ui) {
         entete(ui, "Convertir un fichier", "Déposez une image, une vidéo ou un son. On s'occupe du reste.");
         if self.fichiers.is_empty() {
@@ -477,8 +448,6 @@ impl App {
                 let (Some(cible), Some(info)) = (f.cibles.get(f.cible).copied(), f.info.clone()) else { continue };
                 let (src, g, dossier) = (f.chemin.clone(), f.genre, self.dossier_sortie(&f.chemin));
                 sources.push(src.clone());
-                // la destination est choisie AU MOMENT d'écrire : « a.png » et « a.jpg » convertis
-                // ensemble en webp donnent « a.webp » et « a (1).webp », pas un seul fichier écrasé
                 taches.push((nom(&src), Box::new(move |cb| convert::convertir(&src, &libre(&dossier.join(format!("{}.{cible}", tige(&src)))), g, &info, q, cb).map(Produit::Fichier))));
             }
             self.lancer(taches, "On convertit vos fichiers...", sources);
@@ -486,7 +455,6 @@ impl App {
         self.progression(ui);
     }
 
-    // ---------------- panneau : redimensionner
     fn p_taille(&mut self, ui: &mut Ui) {
         entete(ui, "Redimensionner", "Déplacez le curseur pour agrandir ou réduire. Les proportions restent justes.");
         if self.fichiers.is_empty() {
@@ -504,7 +472,6 @@ impl App {
         if self.e.taille.pour.as_ref() != Some(&chemin) {
             self.e.taille = EtatTaille { pour: Some(chemin.clone()), pct: 100.0, l: w0.to_string(), h: h0.to_string(), ratio: true };
         }
-        // au-delà de 65 500 px de côté, aucun JPEG ne peut être écrit : on ne le propose pas
         let pct_max = (MAX_COTE as f32 * 100.0 / w0.max(h0) as f32).clamp(110.0, 400.0).floor();
         let (w, h) = (lire_px(&self.e.taille.l).unwrap_or(w0), lire_px(&self.e.taille.h).unwrap_or(h0));
         let change = (w, h) != (w0, h0);
@@ -523,7 +490,6 @@ impl App {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(gras(texte, 15.0, ACCENT)));
                     });
                     if curseur(ui, &mut self.e.taille.pct, 10.0..=pct_max, 1.0).changed() {
-                        // le curseur fait autorité : il écrase ce qui a été tapé
                         let pct = self.e.taille.pct;
                         self.e.taille.l = ((w0 as f32 * pct / 100.0).round().max(1.0) as u32).to_string();
                         self.e.taille.h = ((h0 as f32 * pct / 100.0).round().max(1.0) as u32).to_string();
@@ -543,7 +509,7 @@ impl App {
                                 let champ = if est_largeur { &mut self.e.taille.l } else { &mut self.e.taille.h };
                                 let r = ui.add(egui::TextEdit::singleline(champ).desired_width(74.0).font(FontId::monospace(14.0)).align(Align2::CENTER_CENTER));
                                 if r.lost_focus() {
-                                    saisie = Some(est_largeur); // Entrée ou sortie du champ : taper une taille doit compter
+                                    saisie = Some(est_largeur);
                                 }
                             });
                         }
@@ -556,7 +522,6 @@ impl App {
                     }
                 });
                 if lot.len() > 1 {
-                    // en lot, ce sont les % qui s'appliquent, pas les pixels tapés
                     note(ui, &format!("Les {} fichiers sont redimensionnés au même pourcentage, pas à la même taille en pixels.", lot.len()));
                 }
                 ui.add_space(4.0);
@@ -593,13 +558,10 @@ impl App {
         }
     }
 
-    /// Valide ce qui est tapé dans Largeur / Hauteur : nombre correct, proportions recalculées,
-    /// curseur remis d'accord. Sans ça, taper une taille ne ferait rien du tout.
     fn taille_saisie(&mut self, est_largeur: bool, w0: u32, h0: u32, pct_max: f32) {
         let e = &mut self.e.taille;
         let avant = (e.l.clone(), e.h.clone());
         let Some(v) = lire_px(if est_largeur { &e.l } else { &e.h }) else {
-            // pas un nombre : on revient à ce que dit le curseur
             e.l = ((w0 as f32 * e.pct / 100.0).round().max(1.0) as u32).to_string();
             e.h = ((h0 as f32 * e.pct / 100.0).round().max(1.0) as u32).to_string();
             return self.toast("Largeur et hauteur : un nombre de pixels.");
@@ -608,29 +570,23 @@ impl App {
         let (w, h) = match (e.ratio, est_largeur) {
             (true, true) => (v, proportion(v, w0, h0)),
             (true, false) => (proportion(v, h0, w0), v),
-            // l'autre champ peut contenir n'importe quoi (l'utilisateur y tape aussi)
             (false, true) => (v, lire_px(&e.h).unwrap_or(h0)),
             (false, false) => (lire_px(&e.l).unwrap_or(w0), v),
         };
         (e.l, e.h) = (w.to_string(), h.to_string());
         e.pct = (w as f32 * 100.0 / w0 as f32).round().clamp(10.0, pct_max);
         if (e.l.clone(), e.h.clone()) != avant {
-            self.toast(format!("Taille réglée : {w} × {h} px")); // pas de message quand on quitte un champ sans rien changer
+            self.toast(format!("Taille réglée : {w} × {h} px"));
         }
     }
 
-    /// Aperçu honnête : la photo ENTIÈRE, jamais recadrée, et le cadre pointillé de sa taille
-    /// d'origine ancré au même coin. C'est le rapport entre les deux qui montre le changement.
     fn apercu_taille(&self, ui: &mut Ui, tex: Option<&TextureHandle>, (w, h): (u32, u32), (w0, h0): (u32, u32)) {
         let (cadre, _) = ui.allocate_exact_size(vec2(ui.available_width(), 340.0), Sense::hover());
         ui.painter().rect(cadre, 0, SOFT, Stroke::new(1.0, SOFT_LINE), StrokeKind::Inside);
         let (w, h, w0, h0) = (w as f32, h as f32, w0 as f32, h0 as f32);
         let boite = vec2(cadre.width() - 24.0, 280.0);
-        // une seule échelle pour les deux rectangles, choisie pour que le plus grand remplisse le
-        // cadre : la photo reste lisible, et c'est le pointillé qui rétrécit quand on agrandit
         let ech = (boite.x / w.max(w0)).min(boite.y / h.max(h0));
         let (vue, origine) = (vec2(w, h) * ech, vec2(w0, h0) * ech);
-        // les deux tailles partagent leur coin haut-gauche : on compare deux rectangles
         let coin = pos2(cadre.center().x - vue.x.max(origine.x) / 2.0, cadre.top() + 10.0 + (boite.y - vue.y.max(origine.y)) / 2.0);
         let image = Rect::from_min_size(coin, vue.max(vec2(1.0, 1.0)));
         match tex {
@@ -641,12 +597,9 @@ impl App {
         }
         let change = (w, h) != (w0, h0);
         if change {
-            // cadre pointillé = la taille d'origine, avec son étiquette : sans elle personne ne
-            // devine ce que c'est
             let r = Rect::from_min_size(coin, origine);
             pointilles(ui, r, Stroke::new(3.0, BLANC), 6.0, 4.0);
             pointilles(ui, r, Stroke::new(1.0, ACCENT), 6.0, 4.0);
-            // sous le cadre s'il reste de la place (agrandissement), sinon dans son bas
             let dessous = origine.y + 26.0 < vue.y;
             etiquette(ui, r.left_bottom() + vec2(3.0, if dessous { 3.0 } else { -3.0 }), if dessous { Align2::LEFT_TOP } else { Align2::LEFT_BOTTOM }, "taille d'origine", ACCENT);
         }
@@ -657,9 +610,6 @@ impl App {
         ui.painter().text(pos2(cadre.center().x, cadre.top() + 318.0), Align2::CENTER_CENTER, legende, FontId::monospace(12.5), MUTED);
     }
 
-    // ---------------- panneau : enlever le fond
-    /// Charge le modèle dès l'ouverture du panneau s'il est déjà sur le disque : le premier clic
-    /// n'attend pas. S'il faut le télécharger (176 Mo), on attend qu'on le demande.
     fn prechauffer(&mut self) {
         if fond::modele_charge() {
             self.modele = Modele::Pret;
@@ -681,8 +631,6 @@ impl App {
         let lot: Vec<PathBuf> = self.fichiers.iter().filter(|f| f.genre == Genre::Image).map(|f| f.chemin.clone()).collect();
         self.barre_fichiers(ui, "image", lot.len(), "aperçu de la première, l'action s'applique à toutes");
         let Some(premiere) = lot.first().cloned() else {
-            // dire lequel des deux cas on est dans : « que sur des images » laissait croire qu'un
-            // GIF n'en était pas une, alors que c'est son animation qui pose problème
             let gif = self.fichiers.iter().any(|f| moteur::ext(&f.chemin) == "gif");
             return note(ui, if gif { "Une image animée (GIF) ne peut pas passer ici : il n'en resterait que la première image. Utilisez Convertir ou Redimensionner." } else { "Cet outil ne fonctionne que sur des images." });
         };
@@ -713,8 +661,6 @@ impl App {
                     });
                     ui.add_space(4.0);
                 }
-                // le bouton reste cliquable pendant le chargement : un clic anticipé attend le modèle
-                // dans la tâche de fond, au lieu de laisser devant un bouton gris qui ne répond pas
                 detourer = ui.add_enabled_ui(self.travail.is_none(), |ui| bouton(ui, "Enlever le fond", Bouton::Primaire, false, true)).inner.clicked();
                 if self.travail.is_none() && self.bilan.is_none() {
                     match &self.modele {
@@ -746,7 +692,6 @@ impl App {
         }
     }
 
-    // ---------------- panneau : couper
     fn p_couper(&mut self, ui: &mut Ui) {
         entete(ui, "Couper", "Gardez seulement un passage d'une vidéo ou d'un son. L'original n'est pas touché.");
         if self.fichiers.is_empty() {
@@ -770,7 +715,6 @@ impl App {
             colonne(ui, largeur_gauche, |ui| {
                 if g == Genre::Video {
                     let (a, b) = self.e.couper.vu;
-                    // la toute dernière image n'existe pas à « durée » pile : on recule d'un souffle
                     let images = [("début", a, self.apercu(&chemin, 600, Some(a as f64))), ("fin", b, self.apercu(&chemin, 600, Some((b - 0.15).max(0.0) as f64)))];
                     let damier = self.damier.clone();
                     ui.columns(2, |colonnes| {
@@ -802,7 +746,6 @@ impl App {
                         });
                     });
                 }
-                // frise : ce qui est gardé, sur la durée entière
                 ui.add_space(8.0);
                 let (frise, _) = ui.allocate_exact_size(vec2(ui.available_width(), 14.0), Sense::hover());
                 ui.painter().rect_filled(frise, 0, SOFT_LINE);
@@ -824,10 +767,8 @@ impl App {
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(mono(minutage_fin(*valeur), 13.0, ACCENT)));
                         });
                         let r = curseur(ui, valeur, bornes, 0.1);
-                        // l'aperçu suit quand on relâche : une image ffmpeg par cran de curseur ferait ramer
                         r.drag_stopped() || (r.changed() && !r.dragged())
                     };
-                    // le début reste avant la fin, d'au moins un dixième de seconde
                     if ligne(ui, "Début", &mut e.debut, 0.0..=(e.fin - 0.1).max(0.0)) {
                         e.vu.0 = e.debut;
                     }
@@ -857,7 +798,6 @@ impl App {
         }
     }
 
-    // ---------------- panneau : archives
     pub fn ouvrir_archive(&mut self, z: PathBuf) {
         if self.occupe() {
             return;
@@ -880,8 +820,6 @@ impl App {
         self.aller(Outil::Archives);
     }
 
-    /// Uniquement des zips : on ouvre le premier pour l'extraire. Sinon on archive le tout (un
-    /// zip parmi d'autres fichiers est archivé avec eux).
     pub fn recevoir_archives(&mut self, chemins: Vec<PathBuf>) {
         let Some(premier) = chemins.first().cloned() else { return };
         if self.occupe() {
@@ -965,7 +903,6 @@ impl App {
                             cellule(ui, retrait, &l.texte, if l.dossier { police_gras(13.0) } else { FontId::proportional(13.0) }, encre, false);
                             cellule(ui, c[1], &l.taille, FontId::monospace(11.5), MUTED, true);
                             cellule(ui, c[2], &l.date, FontId::monospace(11.5), MUTED, true);
-                            // un clic choisit la ligne, un autre la relâche : pas besoin de Ctrl pour en prendre plusieurs
                             if r.clicked() && !l.attenue && !e.selection.remove(&i) {
                                 e.selection.insert(i);
                             }
@@ -1058,7 +995,6 @@ impl App {
                         for c in &lot[rangees] {
                             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
                             let cel = cellules(rect, &colonnes);
-                            // pas de taille pour un dossier : le parcourir ici figerait la fenêtre
                             let dossier = c.is_dir();
                             cellule(ui, cel[0], &format!("{}{}", nom(c), if dossier { "\\" } else { "" }), if dossier { police_gras(13.0) } else { FontId::proportional(13.0) }, TXT, false);
                             cellule(ui, cel[1], &if dossier { "dossier".into() } else { poids(c.metadata().map_or(0, |m| m.len())) }, FontId::monospace(11.5), MUTED, true);
@@ -1074,7 +1010,6 @@ impl App {
                     if bouton(ui, "Changer", Bouton::Normal, true, true).clicked() {
                         let e = &mut self.e.zip;
                         let depart = e.cree.parent().map(Path::to_path_buf).unwrap_or_default();
-                        // nom déjà pris : compresser() numérote, il n'écrase jamais
                         if let Some(c) = rfd::FileDialog::new().set_title("Enregistrer le zip sous").set_directory(depart).set_file_name(nom(&e.cree)).add_filter("Archives zip", &["zip"]).save_file() {
                             e.cree = c;
                         }
@@ -1102,7 +1037,6 @@ impl App {
         }
     }
 
-    // ---------------- panneau : analyse de sécurité
     pub fn choisir_dossier_scan(&mut self, d: PathBuf) {
         if self.occupe() {
             return;
@@ -1225,7 +1159,6 @@ impl App {
                         ui.painter().rect_filled(rect, 0, if choisi == Some(i) { ACCENT_PALE } else { SOFT });
                     }
                     let c = cellules(rect, &colonnes);
-                    // « À vérifier » reste en noir : c'est le niveau le plus courant, il ne doit pas crier
                     let encre = if s.gravite == Gravite::AVerifier { TXT } else { couleurs_gravite(s.gravite).1 };
                     let relatif = s.chemin.strip_prefix(&r.dossier).unwrap_or(&s.chemin).display().to_string();
                     cellule(ui, c[0], &format!("● {}", s.gravite.nom()), police_gras(12.5), encre, false);
@@ -1239,7 +1172,6 @@ impl App {
             });
         });
         ui.add_space(6.0);
-        // la raison est souvent plus longue que sa colonne : la ligne choisie est lue en entier ici
         match choisi.and_then(|i| r.signaux.get(i)) {
             Some(s) => ui.label(t(format!("{} · {}\n{}", s.gravite.nom(), s.chemin.display(), s.raison), 12.0, TXT2)),
             None => ui.label(t("Cliquez sur une ligne pour lire le détail.", 12.0, TXT2)),
@@ -1260,7 +1192,6 @@ impl App {
         }
     }
 
-    // ---------------- panneau : QR code
     fn p_qr(&mut self, ui: &mut Ui) {
         entete(ui, "QR code", "Un lien, un texte ou les réglages de votre Wi-Fi, à scanner avec un téléphone. Tout se fait sur cet ordinateur.");
         let e = &mut self.e.qr;
@@ -1272,7 +1203,6 @@ impl App {
         let sombre = COULEURS_QR[e.couleur].1;
         let cle = format!("{contenu}\n{}", e.couleur);
         if e.code.as_ref().map(|c| &c.0) != Some(&cle) {
-            // une case = un pixel, agrandi sans lissage à l'affichage : net à toutes les tailles
             let code = outils::qr(&contenu).map(|q| {
                 let im = q.image(1, sombre, [255, 255, 255]);
                 let pixels = egui::ColorImage::from_rgb([im.width() as usize, im.height() as usize], im.as_raw());
@@ -1388,7 +1318,6 @@ impl App {
         }
     }
 
-    // ---------------- panneau : mots de passe
     pub fn tirer_mdp(&mut self) {
         let e = &mut self.e.mdp;
         match e.recette.tirer() {
@@ -1463,7 +1392,6 @@ impl App {
         }
     }
 
-    // ---------------- panneau : empreintes
     pub fn choisir_empreinte(&mut self, p: PathBuf) {
         if self.occupe() {
             return;
@@ -1540,7 +1468,6 @@ impl App {
     }
 }
 
-/// (fond, encre) de l'étiquette d'une gravité.
 fn couleurs_gravite(g: Gravite) -> (Color32, Color32) {
     match g {
         Gravite::Menace => (ROUGE_PALE, ROUGE),
@@ -1568,7 +1495,6 @@ mod tests {
     #[test]
     fn arborescence_du_zip() {
         let e = |nom: &str, dossier: bool, chiffre: bool| archives::Entree { nom: nom.into(), taille: 10, date: Some((2026, 11, 10, 9, 5, 0)), dossier, chiffre, refus: archives::raison_refus(nom) };
-        // « b/c/d.txt » sans entrée pour ses dossiers : ils sont créés au passage
         let l = lignes_zip(&[e("a.txt", false, false), e("b/", true, false), e("b/c/d.txt", false, false), e("../x", false, false), e("b/secret.txt", false, true)]);
         let vu: Vec<(String, usize, bool)> = l.iter().map(|l| (l.texte.clone(), l.niveau, l.attenue)).collect();
         assert_eq!(

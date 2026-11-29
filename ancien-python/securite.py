@@ -1,12 +1,3 @@
-"""Analyse de sécurité d'un dossier : Windows Defender, puis quelques signaux locaux.
-
-Couche 1 - Windows Defender (MpCmdRun.exe), sans remédiation : il signale, il ne touche à rien.
-Couche 2 - signaux locaux, des HEURISTIQUES : extension exécutable, double extension
-trompeuse, caractère RLO, programme Windows déguisé, macros Office, zip qui contient des
-programmes. Ils ne remplacent pas un antivirus : ils disent « regardez ce fichier ».
-
-Ce module ne supprime, ne déplace et ne met en quarantaine RIEN.
-"""
 import dataclasses
 import os
 import pathlib
@@ -22,17 +13,14 @@ import convert
 MENACE, SUSPECT, A_VERIFIER = "Menace (Defender)", "Suspect", "À vérifier"
 ORDRE = {MENACE: 0, SUSPECT: 1, A_VERIFIER: 2}
 
-DELAI_DEFENDER = 1800          # s. Un disque entier peut prendre longtemps ; au-delà on abandonne
-_LECTURE = 4096                # on ne lit que le début des fichiers
+DELAI_DEFENDER = 1800
+_LECTURE = 4096
 
 EXT_EXEC = {".exe", ".scr", ".com", ".pif", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe",
             ".js", ".jse", ".wsf", ".wsh", ".hta", ".lnk", ".msi", ".msp", ".dll", ".cpl",
             ".jar", ".reg", ".scf", ".inf", ".gadget", ".application", ".appref-ms"}
-# extensions sous lesquelles un programme Windows (en-tête MZ/PE) est NORMAL : sinon chaque
-# module Python (.pyd) ou pilote d'un dossier de dev passerait pour « Suspect »
 EXT_PE = EXT_EXEC | {".sys", ".ocx", ".drv", ".efi", ".mui", ".pyd", ".node", ".ax",
                      ".winmd", ".tlb", ".mun", ".acm", ".tsp", ".cpl", ".bin", ".ime", ".rll"}
-# ce qu'un fichier piégé prétend être : « facture.pdf.exe »
 EXT_LEURRES = {"pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "rtf", "txt",
                "csv", "jpg", "jpeg", "png", "gif", "bmp", "webp", "heic", "mp3", "wav", "mp4",
                "mov", "avi", "mkv", "zip", "rar", "7z", "html", "htm"}
@@ -55,7 +43,7 @@ class Resultat:
     signaux: list
     nb_fichiers: int
     duree: float
-    defender: str              # "rien", "menaces" ou "indisponible"
+    defender: str
     defender_detail: str = ""
 
     def resume(self) -> str:
@@ -72,13 +60,11 @@ def _duree(s):
     return f"{int(s // 60)} min {int(s % 60):02d} s"
 
 
-# ------------------------------------------------------------------ couche 2 : signaux locaux
 def _extension(nom):
     return os.path.splitext(nom)[1].lower()
 
 
 def signaux_nom(nom: str) -> list:
-    """Signaux qui ne demandent que le NOM du fichier : [(gravité, raison)]."""
     res = []
     if RLO in nom:
         res.append((SUSPECT, "caractère d'inversion d'écriture (RLO) dans le nom : "
@@ -96,8 +82,6 @@ def signaux_nom(nom: str) -> list:
 
 
 def _est_pe(debut: bytes) -> bool:
-    """En-tête MZ ET signature PE à l'offset annoncé : un simple texte commençant par « MZ »
-    ne suffit pas à faire un programme."""
     if len(debut) < 0x40 or debut[:2] != b"MZ":
         return False
     decalage = int.from_bytes(debut[0x3C:0x40], "little")
@@ -105,7 +89,6 @@ def _est_pe(debut: bytes) -> bool:
 
 
 def signaux_contenu(chemin: pathlib.Path, debut: bytes) -> list:
-    """Signaux qui regardent le contenu (début du fichier, ou répertoire d'un zip)."""
     res = []
     ext = _extension(chemin.name.replace(RLO, ""))
     if ext not in EXT_PE and _est_pe(debut):
@@ -116,7 +99,7 @@ def signaux_contenu(chemin: pathlib.Path, debut: bytes) -> list:
             with zipfile.ZipFile(chemin) as z:
                 noms = [i.filename for i in z.infolist()[:MAX_NOMS_ZIP]]
         except Exception:
-            noms = []                          # zip illisible : pas notre affaire ici
+            noms = []
         if ext in EXT_OOXML and any(n.lower().endswith("vbaproject.bin") for n in noms):
             res.append((A_VERIFIER, f"document Office qui contient des macros (vbaProject.bin) "
                                     f"sous une extension {ext} censée n'en avoir aucune"))
@@ -130,7 +113,6 @@ def signaux_contenu(chemin: pathlib.Path, debut: bytes) -> list:
 
 
 def _lien(chemin) -> bool:
-    """Lien symbolique ou jonction : on ne les suit pas (os.walk suit les jonctions en 3.11)."""
     try:
         st = os.lstat(chemin)
     except OSError:
@@ -141,7 +123,6 @@ def _lien(chemin) -> bool:
 
 
 def fichiers(dossier):
-    """Tous les fichiers du dossier, sans suivre liens ni jonctions, illisibles ignorés."""
     for racine, dossiers, noms in os.walk(dossier, followlinks=False, onerror=lambda _e: None):
         dossiers[:] = [d for d in dossiers if not _lien(os.path.join(racine, d))]
         for n in noms:
@@ -151,7 +132,6 @@ def fichiers(dossier):
 
 
 def analyse_locale(dossier, progress=None) -> tuple:
-    """(signaux, nombre de fichiers examinés)."""
     liste = []
     for p in fichiers(dossier):
         liste.append(p)
@@ -169,11 +149,11 @@ def analyse_locale(dossier, progress=None) -> tuple:
             with open(p, "rb") as f:
                 debut = f.read(_LECTURE)
         except OSError:
-            debut = b""                        # verrouillé, droits : on garde les signaux du nom
+            debut = b""
         try:
             trouves += signaux_contenu(p, debut)
         except Exception:
-            pass                               # un fichier bizarre ne doit pas arrêter l'analyse
+            pass
         for gravite, raison in trouves:
             signaux.append(Signal(gravite, p, raison))
     if progress:
@@ -181,14 +161,11 @@ def analyse_locale(dossier, progress=None) -> tuple:
     return signaux, len(liste)
 
 
-# ------------------------------------------------------------------ couche 1 : Windows Defender
 def _version(nom):
     return tuple(int(x) for x in re.findall(r"\d+", nom))
 
 
 def trouver_mpcmdrun(plateforme=None, program_files=None):
-    """MpCmdRun.exe le plus récent de Platform\\<version>\\ (mis à jour par Windows), sinon
-    celui de Program Files. None si aucun."""
     plateforme = pathlib.Path(plateforme or os.path.join(
         os.environ.get("ProgramData", r"C:\ProgramData"), "Microsoft", "Windows Defender", "Platform"))
     try:
@@ -209,8 +186,6 @@ _RE_RESSOURCE = re.compile(r"^\s*(?:file|containerfile|archive)\s*:\s*(.+?)\s*$"
 
 
 def lire_sortie_defender(texte: str) -> list:
-    """[(nom de la menace, chemin ou None)] depuis la sortie de MpCmdRun -Scan. Une menace
-    sans ligne « file : » (rare) est gardée avec un chemin None."""
     res, courante, vue = [], None, False
     for ligne in texte.splitlines():
         m = _RE_MENACE.match(ligne)
@@ -238,11 +213,6 @@ def _decoder(brut: bytes) -> str:
 
 
 def analyse_defender(dossier, exe="auto", delai=None):
-    """(état, [(menace, chemin)], détail). état : "rien", "menaces" ou "indisponible".
-
-    Lancé comme ffmpeg dans convert._ffmpeg : sortie lue par un thread, délai tenu par un
-    Timer, processus inscrit dans convert._PROCS pour que « Annuler » le tue, et aucune
-    fenêtre console (CREATE_NO_WINDOW) dans le .exe fenêtré."""
     if exe == "auto":
         exe = trouver_mpcmdrun()
     if not exe or not pathlib.Path(exe).is_file():
@@ -283,10 +253,7 @@ def analyse_defender(dossier, exe="auto", delai=None):
     return "indisponible", [], f"code {code & 0xFFFFFFFF:#x} {derniere[0]}".strip()
 
 
-# ------------------------------------------------------------------ les deux ensemble
 def trier(signaux) -> list:
-    """Un fichier = une ligne, avec sa gravité la plus haute et toutes ses raisons ;
-    triées Menace > Suspect > À vérifier, puis par nom."""
     groupes = {}
     for s in signaux:
         groupes.setdefault(os.path.normcase(str(s.chemin)), []).append(s)
@@ -299,7 +266,6 @@ def trier(signaux) -> list:
 
 
 def analyser(dossier, progress=None, exe="auto", delai=None) -> Resultat:
-    """Analyse complète. Locale d'abord (rapide, elle compte les fichiers), puis Defender."""
     dossier = pathlib.Path(dossier)
     if not dossier.is_dir():
         raise convert.ConversionError(f"« {dossier} » n'est pas un dossier.")
@@ -309,7 +275,6 @@ def analyser(dossier, progress=None, exe="auto", delai=None) -> Resultat:
         progress(0.35)
     etat, menaces, detail = analyse_defender(dossier, exe=exe, delai=delai)
     for nom, chemin in menaces:
-        # « C:\x\a.zip->b.exe » : le fichier à montrer dans l'explorateur est le zip
         conteneur, _, dedans = (chemin or "").partition("->")
         signaux.append(Signal(MENACE, pathlib.Path(conteneur) if conteneur else dossier,
                               f"Windows Defender : {nom}" + (f" (dans « {dedans} »)" if dedans else "")))

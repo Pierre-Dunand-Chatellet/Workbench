@@ -1,5 +1,3 @@
-//! Enlever le fond d'une image : modèle u2net (176 Mo) exécuté par ONNX Runtime.
-//! `onnxruntime.dll` est livrée à côté du .exe et chargée à l'exécution seulement.
 use crate::convert;
 use crate::moteur::{self, stop, Erreur, Res, SANS_FENETRE};
 use image::{imageops, DynamicImage, GrayImage, ImageDecoder, ImageEncoder, RgbaImage};
@@ -9,14 +7,11 @@ use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-/// Le modèle fin. Le petit (u2netp, 4,7 Mo) a été essayé et rejeté : découpe trop grossière.
 const MODELE: &str = "u2net";
 const URL: &str = "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net.onnx";
-/// Mo, vérifié sur l'URL : c'est ce chiffre que l'interface annonce.
 pub const TAILLE_MODELE: u64 = 176;
 const TAILLE_MINI: u64 = 100 << 20;
 const TAILLE_EXACTE: u64 = 175_997_641;
-/// Normalisation attendue par u2net, et son côté de travail : 320 × 320 quelle que soit la photo.
 const MOYENNE: [f32; 3] = [0.485, 0.456, 0.406];
 const ECART: [f32; 3] = [0.229, 0.224, 0.225];
 const COTE: u32 = 320;
@@ -28,20 +23,16 @@ pub enum Fond {
     Creme,
 }
 
-// l'environnement doit vivre aussi longtemps que la session
 static SESSION: Mutex<Option<(ort::environment::Environment, Session)>> = Mutex::new(None);
 
 fn maison() -> PathBuf {
     PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default())
 }
 
-/// Un .onnx tronqué par une coupure réseau fait planter onnxruntime avec un message
-/// incompréhensible : on refuse tout fichier trop petit.
 fn entier(p: &Path) -> bool {
     p.metadata().is_ok_and(|m| m.len() >= TAILLE_MINI)
 }
 
-/// Où est le .onnx ? On reprend les emplacements de rembg, qui l'a peut-être déjà téléchargé.
 fn fichier_modele() -> PathBuf {
     let dossier = std::env::var_os("U2NET_HOME").map(PathBuf::from).unwrap_or_else(|| maison().join(".u2net"));
     let ici = dossier.join(format!("{MODELE}.onnx"));
@@ -53,7 +44,6 @@ fn fichier_modele() -> PathBuf {
     }
 }
 
-/// Le modèle est-il déjà sur le disque, et entier ? Sinon le premier détourage le télécharge.
 pub fn modele_pret() -> bool {
     entier(&fichier_modele())
 }
@@ -61,8 +51,6 @@ pub fn modele_charge() -> bool {
     SESSION.lock().is_ok_and(|s| s.is_some())
 }
 
-/// Télécharge le modèle avec curl.exe (livré avec Windows 10 et 11). On écrit dans un .part,
-/// renommé seulement une fois complet : une coupure ne laisse jamais un .onnx tronqué.
 fn telecharger(dst: &Path, progress: &dyn Fn(f32)) -> Res<()> {
     if let Some(d) = dst.parent() {
         std::fs::create_dir_all(d).map_err(|e| format!("dossier du modèle impossible à créer : {e}"))?;
@@ -97,8 +85,6 @@ fn telecharger(dst: &Path, progress: &dyn Fn(f32)) -> Res<()> {
     Ok(())
 }
 
-/// Charge le modèle (et le télécharge s'il manque). Le verrou évite deux chargements en
-/// parallèle quand on clique pendant le préchauffage.
 pub fn precharger(progress: &dyn Fn(f32)) -> Res<()> {
     let mut s = SESSION.lock().map_err(|_| "le chargement du modèle a planté, relancez Workbench")?;
     if s.is_some() {
@@ -120,8 +106,6 @@ pub fn precharger(progress: &dyn Fn(f32)) -> Res<()> {
     Ok(())
 }
 
-/// Ouvre une image redressée (orientation EXIF appliquée) avec son profil de couleurs.
-/// Ce que la crate `image` ne lit pas (avif, heic) passe d'abord par ffmpeg.
 fn ouvrir(src: &Path) -> Res<(DynamicImage, Option<Vec<u8>>)> {
     let direct = || -> image::ImageResult<(DynamicImage, Option<Vec<u8>>)> {
         let mut d = image::ImageReader::open(src)?.with_guessed_format()?.into_decoder()?;
@@ -150,7 +134,6 @@ fn ouvrir(src: &Path) -> Res<(DynamicImage, Option<Vec<u8>>)> {
     r.map_err(|e: image::ImageError| format!("image illisible : {e}").into())
 }
 
-/// Silhouette du sujet, en niveaux de gris à la taille de l'image (même calcul que rembg).
 fn masque(img: &RgbaImage) -> Res<GrayImage> {
     let petite = imageops::resize(img, COTE, COTE, imageops::FilterType::Lanczos3);
     let maxi = petite.pixels().flat_map(|p| [p[0], p[1], p[2]]).max().unwrap_or(1).max(1) as f32;
@@ -177,7 +160,7 @@ fn masque(img: &RgbaImage) -> Res<GrayImage> {
 pub fn detourer(src: &Path, dst_png: &Path, fond: Fond, adoucir: u32, progress: &dyn Fn(f32)) -> Res<PathBuf> {
     stop()?;
     progress(0.05);
-    precharger(&|_| {})?; // déjà fait à l'ouverture du panneau, sauf si on va trop vite
+    precharger(&|_| {})?;
     progress(0.3);
     stop()?;
     let (img, icc) = ouvrir(src)?;
@@ -186,8 +169,6 @@ pub fn detourer(src: &Path, dst_png: &Path, fond: Fond, adoucir: u32, progress: 
     let mut alpha = masque(&rgba)?;
     progress(0.8);
     stop()?;
-    // le masque multiplie la transparence d'origine ; les couleurs ne sont pas touchées
-    // (les assombrir aussi, comme le fait rembg, laisse un liseré sombre sur fond clair)
     for (a, px) in alpha.pixels_mut().zip(rgba.pixels()) {
         a[0] = (a[0] as u16 * px[3] as u16 / 255) as u8;
     }
@@ -219,8 +200,6 @@ pub fn detourer(src: &Path, dst_png: &Path, fond: Fond, adoucir: u32, progress: 
         let f = std::io::BufWriter::new(std::fs::File::create_new(dst_png)?);
         let mut enc = image::codecs::png::PngEncoder::new(f);
         if let Some(p) = icc {
-            // sans le profil, une photo prise en Display P3 (iPhone) est relue comme du sRGB
-            // et les couleurs se décalent
             let _ = enc.set_icc_profile(p);
         }
         enc.write_image(sortie.as_bytes(), sortie.width(), sortie.height(), sortie.color().into())
@@ -238,8 +217,6 @@ mod tests {
     use super::*;
     use crate::convert::tests::{dossier, fabriquer};
 
-    /// A besoin du modèle déjà téléchargé et de onnxruntime.dll à côté de l'exécutable de test :
-    /// sans eux le test le dit et passe (il ne télécharge pas 176 Mo tout seul).
     #[test]
     fn detoure_un_disque_sur_fond_uni() {
         let dll = std::env::current_exe().unwrap().parent().unwrap().join("onnxruntime.dll");
@@ -249,7 +226,6 @@ mod tests {
         }
         let d = dossier("fond");
         let src = d.join("disque.png");
-        // un disque rouge net au centre d'un fond gris : le sujet évident
         fabriquer(&src, &["-f", "lavfi", "-i", "color=c=gray:s=400x300", "-vf", "geq=r='if(lt(hypot(X-200,Y-150),90),220,128)':g='if(lt(hypot(X-200,Y-150),90),30,128)':b='if(lt(hypot(X-200,Y-150),90),30,128)'", "-frames:v", "1"]);
         let sortie = detourer(&src, &d.join("s.png"), Fond::Transparent, 0, &|_| {}).unwrap();
         let im = image::open(&sortie).unwrap().to_rgba8();
@@ -257,7 +233,6 @@ mod tests {
         assert!(im.get_pixel(200, 150)[3] > 200, "le centre du sujet doit rester opaque");
         assert!(im.get_pixel(5, 5)[3] < 60, "le coin du fond doit devenir transparent");
         assert_eq!(im.get_pixel(200, 150)[0], 220, "les couleurs du sujet ne bougent pas");
-        // fond blanc : image opaque, coin blanc ; et jamais d'écrasement
         let blanc = detourer(&src, &d.join("b.png"), Fond::Blanc, 3, &|_| {}).unwrap();
         let im = image::open(&blanc).unwrap();
         assert!(!im.color().has_alpha() && im.to_rgb8().get_pixel(5, 5)[0] > 230);
