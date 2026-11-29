@@ -1,9 +1,3 @@
-//! Workbench - atelier images/vidéos/sons, archives zip, analyse de sécurité, QR codes,
-//! mots de passe et empreintes de fichier.
-//!
-//! Mise en page : barre du haut (le logo ramène à l'accueil), puis un panneau central par outil.
-//! Ce fichier tient l'application (état, dépôt de fichiers, file de traitement) ; les panneaux
-//! sont dans panneaux.rs, le dessin dans dessin.rs, et chaque moteur dans son module.
 #![windows_subsystem = "windows"]
 mod archives;
 mod convert;
@@ -44,7 +38,6 @@ pub struct DefOutil {
     pub teinte: Color32,
     pub encre: Color32,
     pub glyphe: &'static str,
-    /// raison affichée quand la tuile est grisée par ce qu'on a déposé
     pub refus: &'static str,
 }
 
@@ -63,8 +56,6 @@ pub const OUTILS: [DefOutil; 9] = [
     def(Outil::Empreintes, "Empreintes", "Vérifier qu'un fichier est le bon", ARDOISE_PALE, ARDOISE, "#", "Fichier seulement"),
 ];
 
-/// Ce qu'on a déposé sur l'accueil, avec ce qu'il faut pour savoir quels outils l'acceptent.
-/// Calculé une fois au dépôt : l'interface se redessine soixante fois par seconde.
 pub struct Depose {
     pub chemin: PathBuf,
     dossier: bool,
@@ -78,14 +69,13 @@ impl Depose {
         Depose { dossier, fichier, zip: fichier && moteur::ext(&chemin) == "zip", genre: if fichier { convert::genre(&chemin) } else { None }, chemin }
     }
 }
-/// Ce que chaque outil accepte. Un GIF animé compte comme une vidéo (convert::genre).
 pub fn accepte(o: Outil, d: &Depose) -> bool {
     match o {
         Outil::Convertir => d.zip || d.genre.is_some(),
         Outil::Fond => d.genre == Some(Genre::Image),
         Outil::Taille => matches!(d.genre, Some(Genre::Image | Genre::Video)),
         Outil::Couper => matches!(d.genre, Some(Genre::Video | Genre::Son)) && moteur::ext(&d.chemin) != "gif",
-        Outil::Archives => d.dossier || d.fichier, // un zip s'extrait, tout le reste s'archive
+        Outil::Archives => d.dossier || d.fichier,
         Outil::Securite => d.dossier,
         Outil::Empreintes => d.fichier,
         Outil::Qr | Outil::Mdp | Outil::Accueil => false,
@@ -96,7 +86,6 @@ pub struct Fichier {
     pub chemin: PathBuf,
     pub genre: Genre,
     pub taille: u64,
-    /// None tant que ffprobe n'a pas répondu (il tourne en arrière-plan)
     pub info: Option<Info>,
     pub cibles: Vec<&'static str>,
     pub cible: usize,
@@ -110,7 +99,6 @@ pub enum Produit {
     Scan(securite::Resultat),
     Empreintes(PathBuf, outils::Empreintes),
 }
-/// (nom affiché, travail) ; le travail reçoit de quoi dire où il en est, de 0 à 1.
 pub type Tache = (String, Box<dyn FnOnce(&dyn Fn(f32)) -> Res<Produit> + Send>);
 
 struct ZipPret {
@@ -137,13 +125,11 @@ pub struct Travail {
     debut: Instant,
     annulation: bool,
 }
-/// Ce qu'on affiche une fois le traitement terminé, à la place de l'anneau.
 #[derive(Clone, Default)]
 pub struct Bilan {
     pub titre: String,
     pub echec: bool,
     pub detail: String,
-    /// fichier à montrer dans l'explorateur
     pub montrer: Option<PathBuf>,
     pub voir_zip: Option<PathBuf>,
     pub recommencer: bool,
@@ -153,7 +139,6 @@ pub struct Bilan {
 struct Cle {
     chemin: PathBuf,
     max: u32,
-    /// position dans une vidéo en millisecondes, -1 = première image
     pos: i64,
 }
 enum Apercu {
@@ -168,7 +153,6 @@ struct FenetreResultat {
     i0: Info,
     i1: Info,
     total: u64,
-    /// position de la poignée du comparateur, de 0 à 1
     x: f32,
 }
 
@@ -185,17 +169,12 @@ pub struct App {
     tx: mpsc::Sender<Msg>,
     rx: mpsc::Receiver<Msg>,
     pub outil: Outil,
-    /// accueil : ce qui vient d'être déposé, pas encore confié à un outil
     pub depot: Vec<Depose>,
     pub fichiers: Vec<Fichier>,
-    /// fichier extrait d'un zip déposé -> ce zip
     origine_zip: HashMap<PathBuf, PathBuf>,
-    /// dossiers temporaires des zips déposés, effacés à la fermeture
     extractions: HashSet<PathBuf>,
     zips_prets: Vec<ZipPret>,
-    /// fichiers produits par la dernière action (bouton Exporter)
     resultats: Vec<PathBuf>,
-    /// fichiers réellement traités par la dernière action
     sources: Vec<PathBuf>,
     toast: Option<(String, f64)>,
     pub travail: Option<Travail>,
@@ -210,7 +189,6 @@ pub struct App {
     pub e: panneaux::Etats,
 }
 
-/// %TEMP%\workbench_zip : les médias des zips déposés y vivent le temps de la session.
 fn zip_temp() -> PathBuf {
     std::env::temp_dir().join("workbench_zip")
 }
@@ -247,8 +225,6 @@ impl App {
             qualite: Qualite::Normale,
             e: panneaux::Etats::default(),
         };
-        // « Ouvrir avec » ou fichiers glissés sur l'icône : ils arrivent comme s'ils avaient été
-        // déposés sur l'accueil. `--outil nom` ouvre directement un panneau (captures, essais).
         let mut vers = None;
         let mut chemins = Vec::new();
         let mut it = arguments.into_iter();
@@ -272,7 +248,6 @@ impl App {
         self.toast = Some((message.into(), self.ctx.input(|i| i.time) + 5.0));
     }
 
-    /// La liste de fichiers ne doit pas bouger pendant un traitement.
     pub fn occupe(&mut self) -> bool {
         if self.travail.is_some() {
             self.toast("Traitement en cours, patientez ou cliquez sur Annuler.");
@@ -289,22 +264,20 @@ impl App {
         }
         self.outil = outil;
         self.bilan = None;
-        self.apercus.clear(); // les aperçus du panneau qu'on quitte ne servent plus
+        self.apercus.clear();
         if outil == Outil::Mdp && self.e.mdp.mot.is_empty() {
             self.tirer_mdp();
         }
     }
 
-    // ---------------- fichiers
     fn deposer(&mut self, chemins: Vec<PathBuf>) {
         match self.outil {
             Outil::Accueil => self.deposer_accueil(chemins),
-            // on y dépose un DOSSIER à analyser
             Outil::Securite => match chemins.iter().find(|p| p.is_dir()) {
                 Some(d) => self.choisir_dossier_scan(d.clone()),
                 None => self.toast("Glissez un dossier : l'analyse porte sur un dossier entier."),
             },
-            Outil::Archives => self.recevoir_archives(chemins), // un zip s'ouvre, le reste s'archive
+            Outil::Archives => self.recevoir_archives(chemins),
             Outil::Empreintes => match chemins.iter().find(|p| p.is_file()) {
                 Some(f) => self.choisir_empreinte(f.clone()),
                 None => self.toast("Glissez un fichier : une empreinte se calcule sur un fichier."),
@@ -327,13 +300,11 @@ impl App {
         self.aller(Outil::Accueil);
     }
 
-    /// Boîte « Ouvrir » pour des médias ou un zip.
     pub fn choisir_medias(&mut self) -> Vec<PathBuf> {
         let medias: Vec<&str> = convert::IMAGES.iter().chain(&convert::IMAGES_LUES).chain(&convert::VIDEOS).chain(&convert::SONS).copied().chain(["zip"]).collect();
         rfd::FileDialog::new().set_title("Choisir des images, des vidéos, des sons ou un zip").add_filter("Médias et archives zip", &medias).add_filter("Tous les fichiers", &["*"]).pick_files().unwrap_or_default()
     }
 
-    /// Clic sur une tuile : l'outil reçoit ce qui, dans le dépôt, le concerne.
     pub fn ouvrir_outil(&mut self, cle: Outil) {
         let lot: Vec<PathBuf> = self.depot.iter().filter(|d| accepte(cle, d)).map(|d| d.chemin.clone()).collect();
         if !self.depot.is_empty() && lot.is_empty() {
@@ -346,7 +317,7 @@ impl App {
         }
         self.depot.clear();
         match (lot.first().cloned(), cle) {
-            (None, _) => self.aller(cle), // rien de déposé : l'outil s'ouvre avec sa zone de dépôt
+            (None, _) => self.aller(cle),
             (Some(d), Outil::Securite) => self.choisir_dossier_scan(d),
             (Some(_), Outil::Archives) => self.recevoir_archives(lot),
             (Some(f), Outil::Empreintes) => {
@@ -357,8 +328,6 @@ impl App {
         }
     }
 
-    /// Ajoute des médias à la liste. Un .zip n'est pas refusé : ses médias sont extraits dans
-    /// %TEMP% (en arrière-plan) puis ajoutés à leur tour.
     pub fn ajouter(&mut self, chemins: Vec<PathBuf>, vers: Option<Outil>) {
         if self.occupe() || chemins.is_empty() {
             return;
@@ -369,7 +338,7 @@ impl App {
             self.ouvrir_zip_medias(z.clone(), vers);
         }
         if !zips.is_empty() && reste.is_empty() {
-            return; // zip_pret() rappellera ajouter() avec les médias
+            return;
         }
         let (mut refuses, mut nouveaux) = (Vec::new(), Vec::new());
         for p in reste {
@@ -382,7 +351,6 @@ impl App {
                 }
             }
         }
-        // ffprobe met ~0,1 s par fichier : en arrière-plan, pour ne pas figer la fenêtre sur un lot de cent
         let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
         std::thread::spawn(move || {
             for (p, g) in nouveaux {
@@ -399,7 +367,6 @@ impl App {
         self.aller(vers);
     }
 
-    /// %TEMP%\workbench_zip\<nom>_<empreinte courte> : deux zips du même nom ne se mélangent pas.
     fn dossier_extraction(z: &Path) -> PathBuf {
         use sha2::Digest;
         let cle = match z.metadata() {
@@ -410,7 +377,6 @@ impl App {
         zip_temp().join(format!("{}_{h}", tige(z).chars().take(40).collect::<String>()))
     }
 
-    /// Extrait les médias du zip dans un thread : un zip de 2 Go figerait sinon la fenêtre.
     pub fn ouvrir_zip_medias(&mut self, z: PathBuf, vers: Outil) {
         let dest = Self::dossier_extraction(&z);
         let deja = self.extractions.contains(&dest);
@@ -418,7 +384,6 @@ impl App {
         let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
         std::thread::spawn(move || {
             let rapport = if deja {
-                // même zip redéposé : ses médias sont déjà là, on ne double pas
                 let mut extraits = Vec::new();
                 fn lister(d: &Path, v: &mut Vec<PathBuf>) {
                     for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
@@ -434,7 +399,7 @@ impl App {
                 Ok(archives::Rapport { dest: dest.clone(), extraits, ..Default::default() })
             } else {
                 if dest.starts_with(zip_temp()) {
-                    let _ = std::fs::remove_dir_all(&dest); // reste d'une session interrompue : c'est notre dossier
+                    let _ = std::fs::remove_dir_all(&dest);
                 }
                 archives::extraire_medias(&z, &dest, &|_| {}).map_err(|e| e.to_string())
             };
@@ -462,9 +427,6 @@ impl App {
         self.toast(format!("« {} » : {n} média{1} ajouté{1} · résultats dans « {2}_workbench »", nom(&z.zip), pluriel(n), tige(&z.zip)));
     }
 
-    /// Où écrire le résultat d'un fichier : à côté de lui, sauf s'il sort d'un zip déposé. Il vit
-    /// alors dans %TEMP%\workbench_zip, effacé à la fermeture : le résultat y aurait disparu avec
-    /// lui. On l'écrit dans « <dossier du zip>\<nom du zip>_workbench ».
     pub fn dossier_sortie(&self, src: &Path) -> PathBuf {
         match self.origine_zip.get(src) {
             Some(z) => z.with_file_name(format!("{}_workbench", tige(z))),
@@ -485,9 +447,6 @@ impl App {
         }
     }
 
-    // ---------------- aperçus
-    /// Aperçu d'une image ou d'une vidéo, fabriqué par ffmpeg dans un thread et gardé en mémoire
-    /// tant qu'on reste sur le panneau. None tant qu'il n'est pas prêt (ou s'il a échoué).
     pub fn apercu(&mut self, chemin: &Path, max: u32, pos: Option<f64>) -> Option<TextureHandle> {
         let cle = Cle { chemin: chemin.to_path_buf(), max, pos: pos.map_or(-1, |p| (p * 1000.0) as i64) };
         match self.apercus.get(&cle) {
@@ -497,7 +456,6 @@ impl App {
         }
         self.apercus.insert(cle.clone(), Apercu::EnCours);
         self.compteur += 1;
-        // dans le dossier temporaire, pas à côté de la source : celle-ci peut être en lecture seule
         let tmp = std::env::temp_dir().join(format!("workbench_apercu_{}_{}.png", std::process::id(), self.compteur));
         let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
         std::thread::spawn(move || {
@@ -515,12 +473,11 @@ impl App {
         matches!(self.apercus.get(&Cle { chemin: chemin.to_path_buf(), max, pos: -1 }), Some(Apercu::Rate))
     }
 
-    // ---------------- file de traitement
     pub fn lancer(&mut self, taches: Vec<Tache>, message: &str, sources: Vec<PathBuf>) {
         if taches.is_empty() || self.travail.is_some() {
             return;
         }
-        moteur::reprendre(); // efface une annulation précédente
+        moteur::reprendre();
         self.sources = sources;
         self.bilan = None;
         self.travail = Some(Travail { message: message.into(), phase: taches[0].0.clone(), frac: 0.0, debut: Instant::now(), annulation: false });
@@ -541,7 +498,7 @@ impl App {
                     Err(Erreur::Msg(m)) => return envoyer(Msg::Erreur(m, nom)),
                 }
                 if moteur::annule() {
-                    return envoyer(Msg::Annule(produits)); // arrêt demandé entre deux fichiers
+                    return envoyer(Msg::Annule(produits));
                 }
             }
             envoyer(Msg::Fini(produits));
@@ -559,7 +516,6 @@ impl App {
                     }
                 }
                 Msg::Apercu(cle, image) => {
-                    // panneau quitté entre la demande et la réponse : la clé n'est plus là, on jette
                     if let Some(a) = self.apercus.get_mut(&cle) {
                         *a = match image {
                             Some(i) => Apercu::Pret(self.ctx.load_texture("apercu", i, egui::TextureOptions::LINEAR)),
@@ -579,7 +535,6 @@ impl App {
                     self.bilan = Some(Bilan { titre: format!("Échec sur {quoi}"), echec: true, detail: m.chars().take(300).collect(), ..Default::default() });
                 }
                 Msg::Annule(p) => {
-                    // une annulation n'est pas une panne : on dit ce qui a quand même été écrit
                     self.repos();
                     let faits = fichiers_de(&p);
                     let n = faits.len();
@@ -597,7 +552,6 @@ impl App {
                 }
             }
         }
-        // un traitement tourne : la liste est figée, les zips attendent leur tour
         if self.travail.is_none() {
             for z in std::mem::take(&mut self.zips_prets) {
                 self.zip_pret(z);
@@ -605,7 +559,6 @@ impl App {
         }
     }
 
-    /// État de repos commun à la fin, à l'échec et à l'annulation.
     fn repos(&mut self) {
         self.travail = None;
         moteur::reprendre();
@@ -658,16 +611,12 @@ impl App {
             ..Default::default()
         });
         self.toast = Some(("Enregistré".into(), f64::MAX));
-        // confirmation en grand : en petit dans la colonne de droite, on ne voyait pas que le
-        // nouveau fichier existait. La source du PREMIER produit, pas le premier fichier de la
-        // liste : le détourage ne traite que les images.
         let source = self.sources.first().cloned();
         let sonde = |p: &Path| convert::genre(p).map(|g| convert::sonder(p, g)).unwrap_or_default();
         self.fenetre = Some(FenetreResultat { i0: source.as_deref().map(sonde).unwrap_or_default(), i1: sonde(&premier), source, produits: faits.clone(), total, x: 0.5 });
         self.resultats = faits;
     }
 
-    /// Anneau + jauge + « Annuler » pendant un traitement, puis le bilan et ses boutons.
     pub fn progression(&mut self, ui: &mut egui::Ui) {
         ui.add_space(14.0);
         if let Some(t) = &mut self.travail {
@@ -679,7 +628,6 @@ impl App {
                 ui.add_space(6.0);
                 jauge(ui, t.frac);
                 ui.add_space(6.0);
-                // une conversion vidéo partie pour vingt minutes ne doit pas se régler en tuant l'appli
                 ui.add_enabled_ui(!t.annulation, |ui| {
                     if bouton(ui, if t.annulation { "Annulation..." } else { "Annuler" }, Bouton::Normal, true, false).clicked() {
                         t.annulation = true;
@@ -712,12 +660,10 @@ impl App {
         });
     }
 
-    // ---------------- chrome
     fn barre_haut(&mut self, root: &mut egui::Ui) {
         let cadre = egui::Frame::new().fill(CARD).inner_margin(egui::Margin::symmetric(22, 14));
         egui::Panel::top("haut").frame(cadre).show(root, |ui| {
             ui.horizontal(|ui| {
-                // le logo ramène à l'accueil
                 let logo = ui.add(egui::Image::new(&self.logo).fit_to_exact_size(Vec2::splat(34.0)).sense(Sense::click()));
                 let mot = ui.add(egui::Label::new(titre("Workbench", 16.0)).sense(Sense::click()));
                 let mut accueil = logo.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() | mot.on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
@@ -729,7 +675,6 @@ impl App {
                     self.aller(Outil::Accueil);
                 }
                 ui.add_space(14.0);
-                // pastille du premier fichier de la liste
                 egui::Frame::new().fill(SOFT).stroke(Stroke::new(1.0, SOFT_LINE)).inner_margin(egui::Margin::symmetric(9, 5)).show(ui, |ui| {
                     let premier = self.fichiers.first();
                     let (rect, _) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
@@ -767,8 +712,6 @@ impl App {
         });
     }
 
-    /// Copie les résultats ailleurs. fs::copy travaille par blocs : une vidéo de 4 Go ne passe
-    /// pas par la mémoire.
     fn exporter(&mut self) {
         let Some(premier) = self.resultats.first().cloned() else { return };
         if self.resultats.len() == 1 {
@@ -796,7 +739,6 @@ impl App {
         self.toast = Some((format!("{} exportés", self.resultats.len()), f64::MAX));
     }
 
-    /// Avant / après avec une poignée qu'on fait glisser.
     fn comparateur(&self, ui: &mut egui::Ui, avant: &TextureHandle, apres: &TextureHandle, x: &mut f32, etiquettes: (&str, &str)) {
         let taille = caler(apres.size_vec2(), vec2(560.0, 340.0));
         let (rect, r) = ui.allocate_exact_size(taille, Sense::click_and_drag());
@@ -820,7 +762,6 @@ impl App {
         r.on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
     }
 
-    /// « C'est prêt ! » en grand, avec la comparaison avant / après quand il y a deux images.
     fn fenetre_resultat(&mut self, ctx: &egui::Context) {
         let Some(mut f) = self.fenetre.take() else { return };
         let produit = f.produits[0].clone();
@@ -851,7 +792,6 @@ impl App {
                 }
                 _ => {}
             }
-            // récapitulatif : Format / Dimensions / Poids
             ui.add_space(10.0);
             let dims = match (f.i1.l, f.i1.h) {
                 (Some(l), Some(h)) => format!("{l} × {h}"),
@@ -894,13 +834,11 @@ impl eframe::App for App {
     fn ui(&mut self, root: &mut egui::Ui, _: &mut eframe::Frame) {
         let ctx = root.ctx().clone();
         self.recevoir();
-        // glisser-déposer sur toute la fenêtre
         let (deposes, survol, temps) = ctx.input(|i| (i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect::<Vec<_>>(), !i.raw.hovered_files.is_empty(), i.time));
         if !deposes.is_empty() {
             self.fenetre = None;
             self.deposer(deposes);
         }
-        // le compte à rebours n'efface que les messages passagers, pas « Enregistré »
         if self.toast.as_ref().is_some_and(|(_, fin)| temps > *fin) {
             self.toast = None;
         } else if self.toast.as_ref().is_some_and(|(_, fin)| *fin < f64::MAX) {
@@ -912,11 +850,9 @@ impl eframe::App for App {
         egui::CentralPanel::default().frame(marge).show(root, |ui| {
             let zone = ui.max_rect();
             egui::Frame::new().fill(CARD).stroke(Stroke::new(1.0, LINE)).show(ui, |ui| {
-                // sans défilement, un bouton sous un grand aperçu devient inatteignable
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                     egui::Frame::new().inner_margin(egui::Margin { left: 30, right: 30, top: 26, bottom: 24 }).show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        // rien ne se clique derrière la fenêtre « C'est prêt ! »
                         ui.add_enabled_ui(self.fenetre.is_none(), |ui| self.panneau(ui));
                     });
                 });
@@ -933,33 +869,26 @@ impl eframe::App for App {
 }
 
 impl Drop for App {
-    /// Fermer la fenêtre doit arrêter ffmpeg : le thread de travail meurt avec l'appli, pas le
-    /// processus enfant, qui continuerait à mouliner et à écrire son fichier dans le vide.
     fn drop(&mut self) {
         if self.travail.is_some() {
             moteur::annuler();
-            std::thread::sleep(Duration::from_millis(250)); // le temps que la boucle d'attente le tue
+            std::thread::sleep(Duration::from_millis(250));
         }
-        // les médias extraits des zips déposés n'ont plus de raison d'être : les résultats ont été
-        // écrits à côté du zip, jamais dans %TEMP%. Garde-fou : on n'efface QUE sous workbench_zip.
         for d in &self.extractions {
             if d.starts_with(zip_temp()) && d != &zip_temp() {
                 let _ = std::fs::remove_dir_all(d);
             }
         }
-        let _ = std::fs::remove_dir(zip_temp()); // seulement s'il est vide
+        let _ = std::fs::remove_dir(zip_temp());
     }
 }
 
-/// Vérifie un build : ffmpeg embarqué, conversion, redimensionnement, détourage, zip, sécurité.
-/// Écrit le résultat dans un fichier, car un .exe sans console n'a nulle part où l'afficher.
 fn smoke() {
     let journal = std::env::temp_dir().join("workbench_smoke.txt");
     let d = std::env::temp_dir().join(format!("workbench_smoke_{}", std::process::id()));
     let essai = || -> Res<Vec<String>> {
         let mut l = Vec::new();
         std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
-        // le build doit utiliser SON ffmpeg, pas celui du PATH
         let ici = std::env::current_exe().map_err(|e| e.to_string())?;
         if !convert::ffmpeg().starts_with(ici.parent().unwrap()) {
             return Err(format!("ffmpeg embarqué absent : {} serait utilisé", convert::ffmpeg().display()).into());
@@ -1012,7 +941,6 @@ fn main() -> eframe::Result {
         return Ok(());
     }
     let mut viewport = egui::ViewportBuilder::default().with_inner_size([1280.0, 820.0]).with_min_inner_size([1000.0, 640.0]).with_title("Workbench").with_drag_and_drop(true);
-    // icône de la fenêtre et de la barre des tâches (le même logo que dans l'exe)
     if let Ok(img) = image::load_from_memory(include_bytes!("../assets/icon256.png")) {
         let rgba = img.to_rgba8();
         viewport = viewport.with_icon(egui::IconData { width: rgba.width(), height: rgba.height(), rgba: rgba.into_raw() });

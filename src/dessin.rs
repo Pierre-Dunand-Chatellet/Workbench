@@ -1,12 +1,8 @@
-//! Palette, polices et briques de dessin communes à tous les panneaux.
 use eframe::egui::{self, pos2, vec2, Align2, Color32, FontFamily, FontId, Pos2, Rect, Response, RichText, Sense, Shape, Stroke, StrokeKind, TextureHandle, Ui, Vec2};
 
 const fn c(r: u8, g: u8, b: u8) -> Color32 {
     Color32::from_rgb(r, g, b)
 }
-// Palette : même famille que le portfolio (papier / encre / aubergine), version claire. Les
-// contrastes texte sont mesurés (encre 14:1 sur le papier, texte discret 5,4:1, blanc sur
-// l'aubergine 8,7:1).
 pub const BG: Color32 = c(0xE7, 0xE2, 0xD7);
 pub const CARD: Color32 = c(0xF3, 0xEF, 0xE6);
 pub const LINE: Color32 = c(0xC4, 0xBD, 0xAC);
@@ -40,12 +36,8 @@ pub const TIRET: Color32 = c(0xB3, 0xAB, 0x98);
 pub const DAMIER: Color32 = c(0xDD, 0xD7, 0xC9);
 pub const BLANC: Color32 = Color32::WHITE;
 
-/// Largeur de la colonne de réglages à droite.
 pub const REGLAGES: f32 = 290.0;
 
-/// Syne, Geist et JetBrains Mono sont DANS le .exe : rien à installer ni à livrer à côté.
-/// Ce sont des polices réduites aux caractères courants ; ce qui leur manque (flèches,
-/// symboles des tuiles) vient de Segoe UI, présente sur tout Windows.
 pub fn polices(ctx: &egui::Context) {
     let mut f = egui::FontDefinitions::default();
     let mut ajouter = |nom: &str, octets: Vec<u8>| {
@@ -79,7 +71,7 @@ pub fn theme(ctx: &egui::Context) {
     v.window_fill = CARD;
     v.window_stroke = Stroke::new(1.0, LINE);
     v.window_corner_radius = 0.into();
-    v.extreme_bg_color = CARD; // fond des champs de saisie
+    v.extreme_bg_color = CARD;
     v.override_text_color = Some(TXT);
     v.selection.bg_fill = ACCENT_PALE;
     v.selection.stroke = Stroke::new(1.0, ACCENT_DARK);
@@ -106,7 +98,7 @@ pub fn theme(ctx: &egui::Context) {
         s.spacing.slider_width = 200.0;
         s.spacing.scroll.bar_width = 10.0;
         s.spacing.scroll.floating = false;
-        s.spacing.scroll.foreground_color = false; // poignée de la couleur des filets, pas de l'encre
+        s.spacing.scroll.foreground_color = false;
         s.interaction.selectable_labels = false;
         for (style, font) in s.text_styles.iter_mut() {
             font.size = match style {
@@ -127,8 +119,6 @@ pub fn gras(s: impl Into<String>, taille: f32, couleur: Color32) -> RichText {
 pub fn mono(s: impl Into<String>, taille: f32, couleur: Color32) -> RichText {
     RichText::new(s).font(FontId::monospace(taille)).color(couleur)
 }
-/// Grands titres : Syne ExtraBold comme sur le portfolio, en capitales, et jamais sur des
-/// chiffres (son « 1 » ressemble à un « I »).
 pub fn titre(s: &str, taille: f32) -> RichText {
     RichText::new(s.to_uppercase()).font(FontId::new(taille, FontFamily::Name("titre".into()))).color(TXT)
 }
@@ -136,7 +126,6 @@ pub fn police_gras(taille: f32) -> FontId {
     FontId::new(taille, FontFamily::Name("gras".into()))
 }
 
-/// Carte : aplat + filet, sans arrondi (le dessin de l'appli est fait de rectangles nets).
 pub fn carte<R>(ui: &mut Ui, fond: Color32, bordure: Color32, contenu: impl FnOnce(&mut Ui) -> R) -> R {
     egui::Frame::new()
         .fill(fond)
@@ -153,15 +142,13 @@ pub fn carte<R>(ui: &mut Ui, fond: Color32, bordure: Color32, contenu: impl FnOn
 pub enum Bouton {
     Primaire,
     Normal,
-    /// bouton pêche de la carte « médias du zip »
     Peche,
 }
 
-/// Bouton en capitales JetBrains Mono. `large` : il prend toute la largeur disponible.
 pub fn bouton(ui: &mut Ui, texte: &str, genre: Bouton, petit: bool, large: bool) -> Response {
     let actif = ui.is_enabled();
     let (fond, encre, filet) = match genre {
-        _ if !actif => (SOFT_LINE, MUTED, Stroke::NONE), // gris sur l'accent serait illisible
+        _ if !actif => (SOFT_LINE, MUTED, Stroke::NONE),
         Bouton::Primaire => (ACCENT, BLANC, Stroke::NONE),
         Bouton::Normal => (SOFT, TXT, Stroke::new(1.0, LINE)),
         Bouton::Peche => (PECHE, BRUN, Stroke::new(1.0, PECHE_LINE)),
@@ -177,13 +164,11 @@ pub fn bouton(ui: &mut Ui, texte: &str, genre: Bouton, petit: bool, large: bool)
         })
         .inner;
     if actif && r.hovered() {
-        // l'aplat choisi ne réagit pas tout seul au survol : un voile dit que le bouton répond
         ui.painter().rect_filled(r.rect, 0, if genre == Bouton::Primaire { Color32::from_black_alpha(40) } else { Color32::from_black_alpha(14) });
     }
     r.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// Curseur aux couleurs de l'appli (piste claire, partie parcourue et poignée aubergine).
 pub fn curseur(ui: &mut Ui, valeur: &mut f32, bornes: std::ops::RangeInclusive<f32>, pas: f64) -> Response {
     ui.scope(|ui| {
         let v = ui.visuals_mut();
@@ -199,7 +184,6 @@ pub fn curseur(ui: &mut Ui, valeur: &mut f32, bornes: std::ops::RangeInclusive<f
     .inner
 }
 
-/// Pastille carrée arrondie avec un symbole, celle des tuiles de l'accueil.
 pub fn icone(ui: &mut Ui, glyphe: &str, fond: Color32, encre: Color32, cote: f32) -> Response {
     let (rect, r) = ui.allocate_exact_size(Vec2::splat(cote), Sense::hover());
     icone_dans(ui, rect, glyphe, fond, encre);
@@ -210,14 +194,11 @@ pub fn icone_dans(ui: &Ui, rect: Rect, glyphe: &str, fond: Color32, encre: Color
     ui.painter().text(rect.center(), Align2::CENTER_CENTER, glyphe, FontId::proportional(rect.width() * 0.46), encre);
 }
 
-/// Rectangle en pointillés.
 pub fn pointilles(ui: &Ui, r: Rect, trait_: Stroke, plein: f32, vide: f32) {
     let coins = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
     ui.painter().extend(Shape::dashed_line(&coins, trait_, plein, vide));
 }
 
-/// Zone de dépôt : cadre pointillé, flèche, titre, sous-titre et puces de formats.
-/// Rend true si on a cliqué dessus (pour ouvrir la boîte « Choisir des fichiers »).
 pub fn zone_depot(ui: &mut Ui, titre_: &str, sous: &str, puces: &[(&str, Color32, Color32, Color32)]) -> bool {
     let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 176.0), Sense::click());
     let p = ui.painter();
@@ -234,7 +215,6 @@ pub fn zone_depot(ui: &mut Ui, titre_: &str, sous: &str, puces: &[(&str, Color32
     p.line_segment([pos2(cx + 8.0, haut + 43.0), pos2(cx, haut + 34.0)], fleche);
     p.text(pos2(cx, haut + 88.0), Align2::CENTER_CENTER, titre_, police_gras(19.0), TXT);
     p.text(pos2(cx, haut + 112.0), Align2::CENTER_CENTER, sous, FontId::proportional(13.0), MUTED);
-    // largeur de chaque puce d'après son texte : « ZIP » n'a pas besoin de 116 px
     let police = FontId::monospace(10.5);
     let textes: Vec<_> = puces.iter().map(|(txt, encre, ..)| p.layout_no_wrap(txt.to_string(), police.clone(), *encre)).collect();
     let largeurs: Vec<f32> = textes.iter().map(|g| g.size().x + 22.0).collect();
@@ -253,9 +233,6 @@ fn arc(centre: Pos2, rayon: f32, depart: f32, etendue: f32) -> Vec<Pos2> {
     (0..=n).map(|i| depart + etendue * i as f32 / n as f32).map(|a| centre + vec2(a.cos(), a.sin()) * rayon).collect()
 }
 
-/// Anneau de progression. Un seul appel ffmpeg peut durer trente secondes sans donner de
-/// chiffre : le petit arc qui tourne dit que ça travaille, sinon l'anneau figé à 30 % donne
-/// l'impression que l'appli est plantée.
 pub fn anneau(ui: &mut Ui, frac: f32, temps: f64) {
     use std::f32::consts::{FRAC_PI_2, TAU};
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(66.0), Sense::hover());
@@ -277,27 +254,23 @@ pub fn jauge(ui: &mut Ui, frac: f32) {
     }
 }
 
-/// Texture de damier 2 × 2 répétée : montre la transparence derrière une image.
 pub fn texture_damier(ctx: &egui::Context) -> TextureHandle {
     let im = egui::ColorImage::new([2, 2], vec![BLANC, DAMIER, DAMIER, BLANC]);
     let options = egui::TextureOptions { magnification: egui::TextureFilter::Nearest, minification: egui::TextureFilter::Nearest, wrap_mode: egui::TextureWrapMode::Repeat, mipmap_mode: None };
     ctx.load_texture("damier", im, options)
 }
 
-/// Peint une image dans `rect`, sur damier (cases de 11 px).
 pub fn image_sur_damier(ui: &Ui, damier: &TextureHandle, tex: &TextureHandle, rect: Rect) {
     let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(rect.width() / 22.0, rect.height() / 22.0));
     ui.painter().image(damier.id(), rect, uv, BLANC);
     ui.painter().image(tex.id(), rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), BLANC);
 }
 
-/// La plus grande taille qui tient dans `boite` sans déformer ni agrandir.
 pub fn caler(taille: Vec2, boite: Vec2) -> Vec2 {
     let k = (boite.x / taille.x).min(boite.y / taille.y).min(1.0);
     vec2((taille.x * k).max(1.0), (taille.y * k).max(1.0))
 }
 
-/// Étiquette sur fond blanc posée sur un aperçu (« avant », « après », « taille d'origine »).
 pub fn etiquette(ui: &Ui, pos: Pos2, ancre: Align2, texte: &str, encre: Color32) {
     let g = ui.painter().layout_no_wrap(texte.to_string(), FontId::monospace(11.5), encre);
     let r = ancre.anchor_size(pos, g.size() + vec2(14.0, 8.0));
@@ -305,8 +278,6 @@ pub fn etiquette(ui: &Ui, pos: Pos2, ancre: Align2, texte: &str, encre: Color32)
     ui.painter().galley(r.min + vec2(7.0, 4.0), g, encre);
 }
 
-/// Chemin affiché dans un cadre (dossier de destination, dossier à analyser), sur plusieurs
-/// lignes s'il est long.
 pub fn cadre_chemin(ui: &mut Ui, texte: &str, encre: Color32) {
     egui::Frame::new().fill(CARD).stroke(Stroke::new(1.0, SOFT_LINE)).inner_margin(vec2(8.0, 6.0)).show(ui, |ui| {
         ui.set_width(ui.available_width());

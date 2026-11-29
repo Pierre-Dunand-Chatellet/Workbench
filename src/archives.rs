@@ -1,11 +1,3 @@
-//! Archives zip : lister, extraire, n'extraire que les médias, créer un zip.
-//!
-//! Un zip vient souvent d'ailleurs (mail, téléchargement) : on ne lui fait pas confiance.
-//!   - chemin absolu, lecteur (« C: »), « .. », nom réservé Windows (CON, NUL...) : refusé ;
-//!     et le dossier final, une fois résolu, doit rester dans le dossier de destination ;
-//!   - plafond sur la taille décompressée totale et sur le nombre d'éléments (bombe zip) ;
-//!   - membres chiffrés ignorés et signalés (on ne demande pas de mot de passe) ;
-//!   - jamais d'écrasement : un fichier déjà présent reçoit un numéro.
 use crate::convert;
 use crate::moteur::{self, libre, nom, pluriel, stop, Erreur, Res};
 use chrono::{Datelike, TimeZone, Timelike};
@@ -14,13 +6,10 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use zip::write::SimpleFileOptions;
 
-/// 4 Go décompressés au plus, sur l'ensemble de l'extraction.
 pub const MAX_TOTAL: u64 = 4 * 1024 * 1024 * 1024;
-/// Éléments au plus dans l'archive.
 pub const MAX_ENTREES: usize = 10_000;
 const BLOC: usize = 1 << 20;
 
-/// (année, mois, jour, heure, minute, seconde), en heure locale comme le veut le format zip.
 pub type Date = (u16, u8, u8, u8, u8, u8);
 
 #[derive(Clone, Debug)]
@@ -33,16 +22,12 @@ pub struct Entree {
     pub refus: Option<String>,
 }
 
-/// Ce qu'une extraction a fait. Rien n'est passé sous silence.
 #[derive(Clone, Debug, Default)]
 pub struct Rapport {
     pub dest: PathBuf,
     pub extraits: Vec<PathBuf>,
-    /// noms ignorés (mot de passe)
     pub chiffres: Vec<String>,
-    /// (nom, raison) : chemins piégés
     pub refuses: Vec<(String, String)>,
-    /// noms illisibles (CRC, flux cassé, méthode de compression non gérée)
     pub endommages: Vec<String>,
 }
 
@@ -68,10 +53,6 @@ fn ouvrir(chemin: &Path) -> Res<zip::ZipArchive<File>> {
     zip::ZipArchive::new(f).map_err(|e| format!("« {} » n'est pas une archive zip valide (fichier corrompu ou incomplet) : {e}", nom(chemin)).into())
 }
 
-/// Pourquoi ce nom de membre ne doit pas être écrit sur le disque (None s'il est sain).
-///
-/// Ne suffit pas seul : extraire() vérifie EN PLUS que le dossier résolu reste dans la
-/// destination (Windows retire les points et espaces finaux, « a/.. . » peut remonter).
 pub fn raison_refus(nom: &str) -> Option<String> {
     const RESERVES: [&str; 4] = ["con", "prn", "aux", "nul"];
     let brut = nom.replace('\\', "/");
@@ -90,10 +71,10 @@ pub fn raison_refus(nom: &str) -> Option<String> {
     }
     for morceau in brut.trim_end_matches('/').split('/') {
         if morceau.is_empty() || morceau == "." {
-            continue; // « a//b », « ./a » : inoffensifs
+            continue;
         }
         if morceau.trim_end_matches(['.', ' ']).is_empty() {
-            return Some("remonte hors du dossier (« .. »)".into()); // « .. », et « ... » que Windows ramène à « .. »
+            return Some("remonte hors du dossier (« .. »)".into());
         }
         let base = morceau.split('.').next().unwrap_or("").trim().to_lowercase();
         let numerote = |p: &str| base.strip_prefix(p).is_some_and(|r| r.len() == 1 && ("1"..="9").contains(&r));
@@ -104,8 +85,6 @@ pub fn raison_refus(nom: &str) -> Option<String> {
     None
 }
 
-/// Lit l'en-tête de chaque membre sans rien décompresser (by_index_raw : un membre chiffré
-/// se laisse décrire, il refuserait de s'ouvrir).
 fn decrire(z: &mut zip::ZipArchive<File>) -> Vec<Entree> {
     (0..z.len())
         .filter_map(|i| {
@@ -130,7 +109,6 @@ fn trop(n: usize, verbe: &str) -> Res<()> {
     Ok(())
 }
 
-/// Contenu de l'archive.
 pub fn lister(chemin: &Path) -> Res<Vec<Entree>> {
     let mut z = ouvrir(chemin)?;
     trop(z.len(), "ouvre")?;
@@ -141,8 +119,6 @@ fn heure_systeme(d: Date) -> Option<std::time::SystemTime> {
     chrono::Local.with_ymd_and_hms(d.0 as i32, d.1 as u32, d.2 as u32, d.3 as u32, d.4 as u32, d.5 as u32).earliest().map(Into::into)
 }
 
-/// Extrait l'archive (ou seulement `membres`) dans `dest`. Un nom de dossier dans `membres`
-/// (« photos/ ») emporte tout ce qu'il contient. Annulable.
 pub fn extraire(chemin: &Path, dest: &Path, membres: Option<&[String]>, progress: &dyn Fn(f32)) -> Res<Rapport> {
     let mut rapport = Rapport { dest: dest.to_path_buf(), ..Default::default() };
     let mut z = ouvrir(chemin)?;
@@ -162,8 +138,6 @@ pub fn extraire(chemin: &Path, dest: &Path, membres: Option<&[String]>, progress
             a_ecrire.push((i, e));
         }
     }
-    // la taille annoncée par l'en-tête peut mentir : on la vérifie ici, et on recompte les
-    // octets réellement écrits pendant l'extraction
     let annonce: u64 = a_ecrire.iter().filter(|(_, e)| !e.dossier).map(|(_, e)| e.taille).sum();
     let go = |n: u64| n as f64 / (1u64 << 30) as f64;
     if annonce > MAX_TOTAL {
@@ -188,14 +162,12 @@ pub fn extraire(chemin: &Path, dest: &Path, membres: Option<&[String]>, progress
             continue;
         }
         let cible = libre(&cible);
-        // CRC faux, flux cassé, archive tronquée, méthode inconnue : ce membre est perdu,
-        // les autres peuvent encore sortir
         let Ok(mut source) = z.by_index(i) else {
             rapport.endommages.push(e.nom);
             continue;
         };
         let ecriture = |err: std::io::Error| Erreur::Msg(format!("Écriture impossible de « {} » : {err}", nom(&cible)));
-        let mut sortie = File::create_new(&cible).map_err(ecriture)?; // create_new : jamais d'écrasement
+        let mut sortie = File::create_new(&cible).map_err(ecriture)?;
         let resultat: Res<bool> = (|| loop {
             let n = match source.read(&mut tampon) {
                 Ok(0) => return Ok(true),
@@ -207,7 +179,6 @@ pub fn extraire(chemin: &Path, dest: &Path, membres: Option<&[String]>, progress
                 return Err(format!("L'archive dépasse {:.0} Go une fois décompressée (taille annoncée mensongère). Extraction arrêtée.", go(MAX_TOTAL)).into());
             }
             stop()?;
-            // disque plein, droits : ce n'est pas l'archive qui est en cause, on s'arrête
             sortie.write_all(&tampon[..n]).map_err(ecriture)?;
             if annonce > 0 {
                 progress((ecrit as f64 / annonce as f64).min(1.0) as f32);
@@ -227,7 +198,7 @@ pub fn extraire(chemin: &Path, dest: &Path, membres: Option<&[String]>, progress
             }
             Err(err) => {
                 drop(sortie);
-                let _ = fs::remove_file(&cible); // pas de fichier à moitié écrit
+                let _ = fs::remove_file(&cible);
                 return Err(err);
             }
         }
@@ -236,13 +207,11 @@ pub fn extraire(chemin: &Path, dest: &Path, membres: Option<&[String]>, progress
     Ok(rapport)
 }
 
-/// Extrait seulement les images, vidéos et sons de l'archive.
 pub fn extraire_medias(chemin: &Path, dest: &Path, progress: &dyn Fn(f32)) -> Res<Rapport> {
     let medias: Vec<String> = lister(chemin)?.into_iter().filter(|e| !e.dossier && convert::est_media(&e.nom)).map(|e| e.nom).collect();
     extraire(chemin, dest, Some(&medias), progress)
 }
 
-/// « photo.jpg » déjà pris dans le zip -> « photo (1).jpg » (même règle que libre()).
 fn nom_libre(n: &str, pris: &mut Vec<String>) -> String {
     let p = Path::new(n);
     let (t, e) = (moteur::tige(p), p.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default());
@@ -260,7 +229,6 @@ fn est_lien(p: &Path) -> bool {
     fs::symlink_metadata(p).map_or(true, |m| m.file_type().is_symlink())
 }
 
-/// Tout le contenu d'un dossier, dossiers vides compris, sans suivre liens ni jonctions.
 fn parcourir(dossier: &Path, prefixe: &str, entrees: &mut Vec<(PathBuf, String)>) {
     let Ok(lu) = fs::read_dir(dossier) else { return };
     let mut enfants: Vec<PathBuf> = lu.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| !est_lien(p)).collect();
@@ -276,15 +244,12 @@ fn parcourir(dossier: &Path, prefixe: &str, entrees: &mut Vec<(PathBuf, String)>
     }
 }
 
-/// Crée un zip avec ces fichiers et dossiers (un dossier garde son nom et son contenu).
-/// Jamais d'écrasement : `dest` déjà pris devient « nom (1).zip ». Annulable, sans laisser de
-/// zip à moitié écrit. Rend le chemin créé.
 pub fn compresser(chemins: &[PathBuf], dest: &Path, progress: &dyn Fn(f32)) -> Res<PathBuf> {
     let dest = libre(dest);
-    let mut entrees = Vec::new(); // (chemin, nom dans le zip) ; dossier : nom finissant par /
+    let mut entrees = Vec::new();
     let mut pris = Vec::new();
     for c in chemins {
-        let haut = nom_libre(&nom(c), &mut pris); // deux « photo.jpg » venus de dossiers différents
+        let haut = nom_libre(&nom(c), &mut pris);
         if c.is_dir() {
             entrees.push((c.clone(), format!("{haut}/")));
             parcourir(c, &haut, &mut entrees);
@@ -292,14 +257,13 @@ pub fn compresser(chemins: &[PathBuf], dest: &Path, progress: &dyn Fn(f32)) -> R
             entrees.push((c.clone(), haut));
         }
     }
-    entrees.retain(|(p, _)| p != &dest); // pas lui-même
+    entrees.retain(|(p, _)| p != &dest);
     if entrees.is_empty() {
         return Err("Rien à archiver.".into());
     }
     let total: u64 = entrees.iter().filter(|(_, n)| !n.ends_with('/')).filter_map(|(p, _)| p.metadata().ok()).map(|m| m.len()).sum::<u64>().max(1);
 
     let ecrire = || -> Res<()> {
-        // fichier verrouillé, droits, disque plein : message lisible
         let pb = |p: &Path| {
             let n = nom(p);
             move |e: std::io::Error| Erreur::Msg(format!("Archive impossible : {e} ({n})"))
@@ -321,7 +285,6 @@ pub fn compresser(chemins: &[PathBuf], dest: &Path, progress: &dyn Fn(f32)) -> R
             }
             z.start_file(n.as_str(), options).map_err(pbz)?;
             let mut f = File::open(p).map_err(pb(p))?;
-            // par blocs : une vidéo de 4 Go doit rester annulable
             loop {
                 let k = f.read(&mut tampon).map_err(pb(p))?;
                 if k == 0 {
@@ -337,7 +300,7 @@ pub fn compresser(chemins: &[PathBuf], dest: &Path, progress: &dyn Fn(f32)) -> R
         Ok(())
     };
     if let Err(e) = ecrire() {
-        let _ = fs::remove_file(&dest); // pas de zip incomplet
+        let _ = fs::remove_file(&dest);
         return Err(e);
     }
     progress(1.0);
@@ -351,7 +314,6 @@ mod tests {
 
     fn rien(_: f32) {}
 
-    /// Écrit un zip avec des noms arbitraires (y compris piégés), ce que compresser() ne fait jamais.
     fn zip_brut(dst: &Path, membres: &[(&str, &[u8])]) {
         let mut z = zip::ZipWriter::new(File::create(dst).unwrap());
         for (n, contenu) in membres {
@@ -394,12 +356,10 @@ mod tests {
         assert!(!d.join("evasion.txt").exists(), "rien ne doit sortir du dossier de destination");
         assert_eq!(r.resume(), "3 fichiers extraits · 1 chemin(s) dangereux refusé(s)");
 
-        // une deuxième extraction numérote, elle n'écrase pas
         let r = extraire(&z, &dest, None, &rien).unwrap();
         assert!(r.extraits.iter().any(|p| p.ends_with("lisezmoi (1).txt")));
         assert_eq!(fs::read(dest.join("lisezmoi.txt")).unwrap(), b"bonjour");
 
-        // sélection : un dossier emporte son contenu ; médias seuls
         let r = extraire(&z, &d.join("sel"), Some(&["photos/".to_string()]), &rien).unwrap();
         assert_eq!(r.extraits.len(), 1);
         let r = extraire_medias(&z, &d.join("medias"), &rien).unwrap();
@@ -407,7 +367,6 @@ mod tests {
         noms.sort();
         assert_eq!(noms, ["a.png", "son.mp3"]);
 
-        // zip corrompu : message, pas de panique
         fs::write(d.join("faux.zip"), b"ceci n'est pas un zip").unwrap();
         assert!(matches!(lister(&d.join("faux.zip")), Err(Erreur::Msg(m)) if m.contains("pas une archive zip valide")));
         fs::remove_dir_all(&d).unwrap();
@@ -430,11 +389,9 @@ mod tests {
         assert_eq!(r.extraits.len(), 3);
         assert_eq!(fs::read(d.join("relu").join("dossier").join("sous").join("b.txt")).unwrap().len(), 3000);
         assert_eq!(fs::read(d.join("relu").join("a (1).txt")).unwrap(), b"autre a");
-        // la date du fichier survit à l'aller-retour (à 2 s près : précision du format zip)
         let ecart = |a: &Path, b: &Path| a.metadata().unwrap().modified().unwrap().duration_since(b.metadata().unwrap().modified().unwrap()).map_or_else(|e| e.duration(), |x| x);
         assert!(ecart(&d.join("a.txt"), &d.join("relu").join("a.txt")).as_secs() <= 2);
 
-        // le nom déjà pris est numéroté, jamais écrasé
         let z2 = compresser(&[d.join("a.txt")], &d.join("lot.zip"), &rien).unwrap();
         assert!(z2.ends_with("lot (1).zip"));
         assert!(matches!(compresser(&[], &d.join("rien.zip"), &rien), Err(Erreur::Msg(m)) if m == "Rien à archiver."));

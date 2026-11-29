@@ -1,18 +1,13 @@
-//! Les petits outils sans média : QR code, mots de passe, empreintes de fichier.
 use crate::moteur::{stop, Res};
 use sha2::Digest;
 use std::io::Read;
 use std::path::Path;
 
-// ------------------------------------------------------------------ QR code
-/// Les cases d'un QR code : (côté en cases, cases sombres ligne par ligne).
 pub struct Qr {
     pub cote: usize,
     pub cases: Vec<bool>,
 }
 
-/// Correction d'erreurs « M » (15 % du code peut être abîmé) : le réglage courant, lisible
-/// même imprimé petit, sans grossir le code inutilement.
 pub fn qr(texte: &str) -> Result<Qr, String> {
     if texte.is_empty() {
         return Err("Écrivez quelque chose à mettre dans le QR code.".into());
@@ -22,13 +17,9 @@ pub fn qr(texte: &str) -> Result<Qr, String> {
     Ok(Qr { cote: code.width(), cases: code.to_colors().into_iter().map(|c| c == qrcode::Color::Dark).collect() })
 }
 
-/// Marge blanche autour du code, en cases : la norme en demande 4 pour que les téléphones
-/// trouvent les bords.
 pub const MARGE_QR: usize = 4;
 
 impl Qr {
-    /// Image carrée d'au moins `cote_px` pixels : chaque case fait un nombre ENTIER de pixels
-    /// (des cases de largeurs inégales se lisent mal), la taille est donc arrondie au-dessus.
     pub fn image(&self, cote_px: u32, sombre: [u8; 3], clair: [u8; 3]) -> image::RgbImage {
         let total = self.cote + 2 * MARGE_QR;
         let k = (cote_px as usize).div_ceil(total).max(1);
@@ -39,7 +30,6 @@ impl Qr {
         })
     }
 
-    /// Le même code en SVG : net à n'importe quelle taille d'impression.
     pub fn svg(&self, sombre: [u8; 3], clair: [u8; 3]) -> String {
         let total = self.cote + 2 * MARGE_QR;
         let hex = |c: [u8; 3]| format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2]);
@@ -51,7 +41,7 @@ impl Qr {
                     x += 1;
                     continue;
                 }
-                let debut = x; // une suite de cases sombres = un seul rectangle
+                let debut = x;
                 while x < self.cote && self.cases[y * self.cote + x] {
                     x += 1;
                 }
@@ -67,8 +57,6 @@ impl Qr {
     }
 }
 
-/// Texte d'un QR code Wi-Fi (format reconnu par iOS et Android). `\ ; , : "` sont échappés,
-/// sinon un mot de passe qui en contient coupe le code en deux.
 pub fn wifi(nom: &str, mot_de_passe: &str, ouvert: bool) -> String {
     let e = |s: &str| s.chars().flat_map(|c| if r#"\;,:""#.contains(c) { vec!['\\', c] } else { vec![c] }).collect::<String>();
     if ouvert || mot_de_passe.is_empty() {
@@ -78,7 +66,6 @@ pub fn wifi(nom: &str, mot_de_passe: &str, ouvert: bool) -> String {
     }
 }
 
-// ------------------------------------------------------------------ mots de passe
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Recette {
     pub longueur: usize,
@@ -86,7 +73,6 @@ pub struct Recette {
     pub majuscules: bool,
     pub chiffres: bool,
     pub symboles: bool,
-    /// retire 0 O o 1 l I : ceux qu'on confond en recopiant à la main
     pub sans_ambigus: bool,
 }
 
@@ -102,7 +88,6 @@ impl Recette {
             .collect()
     }
 
-    /// Bits d'entropie : longueur × log2(taille de l'alphabet).
     pub fn entropie(&self) -> f64 {
         let n: usize = self.classes().iter().map(Vec::len).sum();
         if n == 0 {
@@ -112,9 +97,6 @@ impl Recette {
         }
     }
 
-    /// Tire un mot de passe avec le générateur aléatoire du système (celui de la cryptographie).
-    /// Chaque famille cochée y figure au moins une fois : on retire tant que ce n'est pas le cas,
-    /// ce qui ne biaise pas le tirage parmi les mots de passe valides.
     pub fn tirer(&self) -> Result<String, String> {
         let classes = self.classes();
         if classes.is_empty() {
@@ -124,7 +106,6 @@ impl Recette {
             return Err("Longueur trop courte pour contenir chaque famille cochée.".into());
         }
         let alphabet: Vec<char> = classes.concat();
-        // tirage sans biais : un octet qui tomberait dans le reste de 256 / n est rejeté
         let limite = 256 - 256 % alphabet.len();
         loop {
             let mut mot = String::with_capacity(self.longueur);
@@ -140,7 +121,6 @@ impl Recette {
     }
 }
 
-/// Ce que vaut une entropie, en un mot.
 pub fn solidite(bits: f64) -> &'static str {
     match bits as u32 {
         0..=39 => "faible",
@@ -150,7 +130,6 @@ pub fn solidite(bits: f64) -> &'static str {
     }
 }
 
-// ------------------------------------------------------------------ empreintes
 #[derive(Clone, Debug, PartialEq)]
 pub struct Empreintes {
     pub md5: String,
@@ -163,7 +142,6 @@ fn hexa(octets: &[u8]) -> String {
     octets.iter().map(|o| format!("{o:02x}")).collect()
 }
 
-/// Les trois empreintes d'un fichier en une seule lecture, annulable (un film de 20 Go).
 pub fn empreintes(p: &Path, progress: &dyn Fn(f32)) -> Res<Empreintes> {
     let mut f = std::fs::File::open(p).map_err(|e| format!("lecture impossible : {e}"))?;
     let total = f.metadata().map_or(0, |m| m.len());
@@ -186,8 +164,6 @@ pub fn empreintes(p: &Path, progress: &dyn Fn(f32)) -> Res<Empreintes> {
 }
 
 impl Empreintes {
-    /// À laquelle des trois l'empreinte collée correspond-elle ? Espaces, tirets et casse ignorés
-    /// (les sites les présentent de toutes les façons).
     pub fn compare(&self, attendue: &str) -> Option<&'static str> {
         let a: String = attendue.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_lowercase();
         [("MD5", &self.md5), ("SHA-1", &self.sha1), ("SHA-256", &self.sha256)].into_iter().find(|(_, e)| **e == a).map(|(n, _)| n)
@@ -201,13 +177,12 @@ mod tests {
     #[test]
     fn qr_code() {
         let q = qr("https://dunandchatellet.fr").unwrap();
-        assert_eq!(q.cote, 25); // version 2 : 26 caractères en correction M
-        // les trois repères de coin : case sombre aux angles haut-gauche, haut-droit, bas-gauche
+        assert_eq!(q.cote, 25);
         assert!(q.cases[0] && q.cases[q.cote - 1] && q.cases[q.cote * (q.cote - 1)]);
         let im = q.image(300, [0, 0, 0], [255, 255, 255]);
-        assert_eq!(im.width(), 330); // 33 cases × 10 px : arrondi au-dessus de 300, cases entières
-        assert_eq!(im.get_pixel(5, 5).0, [255, 255, 255]); // marge
-        assert_eq!(im.get_pixel(45, 45).0, [0, 0, 0]); // première case du repère
+        assert_eq!(im.width(), 330);
+        assert_eq!(im.get_pixel(5, 5).0, [255, 255, 255]);
+        assert_eq!(im.get_pixel(45, 45).0, [0, 0, 0]);
         let s = q.svg([107, 42, 143], [255, 255, 255]);
         assert!(s.contains("viewBox=\"0 0 33 33\"") && s.contains("fill=\"#6B2A8F\"") && s.contains("M4 4h7v1h-7z"));
         assert!(qr("").is_err() && qr(&"x".repeat(5000)).is_err());
@@ -227,7 +202,6 @@ mod tests {
             vus.insert(m);
         }
         assert_eq!(vus.len(), 200, "deux tirages identiques : le hasard n'en est pas");
-        // 4 chiffres : 4 × log2(10) = 13,3 bits
         let pin = Recette { longueur: 4, minuscules: false, majuscules: false, chiffres: true, symboles: false, sans_ambigus: false };
         assert!((pin.entropie() - 13.29).abs() < 0.01 && solidite(pin.entropie()) == "faible");
         assert!(pin.tirer().unwrap().chars().all(|c| c.is_ascii_digit()));
@@ -241,7 +215,6 @@ mod tests {
         let p = std::env::temp_dir().join(format!("wb_empreinte_{}.txt", std::process::id()));
         std::fs::write(&p, b"abc").unwrap();
         let e = empreintes(&p, &|_| {}).unwrap();
-        // valeurs de référence publiées pour « abc »
         assert_eq!(e.md5, "900150983cd24fb0d6963f7d28e17f72");
         assert_eq!(e.sha1, "a9993e364706816aba3e25717850c26c9cd0d89d");
         assert_eq!(e.sha256, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
