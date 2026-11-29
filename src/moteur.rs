@@ -1,5 +1,3 @@
-//! Ce que tous les outils partagent : l'annulation, les erreurs, le lancement d'un programme
-//! externe (ffmpeg, ffprobe, Defender) et quelques utilitaires de chemins.
 use std::io::{BufRead, BufReader, Read};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -8,7 +6,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-/// Une annulation n'est pas une panne : l'interface ne l'affiche pas comme un échec.
 #[derive(Debug)]
 pub enum Erreur {
     Annule,
@@ -35,8 +32,6 @@ impl std::fmt::Display for Erreur {
     }
 }
 
-// ponytail: drapeau global, l'appli ne lance qu'un traitement à la fois (gardé par App::travail).
-// À passer en jeton par tâche le jour où plusieurs traitements tourneraient en parallèle.
 static ANNULE: AtomicBool = AtomicBool::new(false);
 
 pub fn annuler() {
@@ -56,7 +51,6 @@ pub fn stop() -> Res<()> {
     }
 }
 
-/// Pas de fenêtre console noire quand l'appli (sans console) lance ffmpeg ou Defender.
 pub const SANS_FENETRE: u32 = 0x0800_0000;
 
 pub struct Sortie {
@@ -66,12 +60,6 @@ pub struct Sortie {
     pub expire: bool,
 }
 
-/// Lance un programme et attend sa fin. `sur_ligne` reçoit chaque ligne de stdout au fil de l'eau.
-///
-/// stdout et stderr sont vidés par deux threads : sinon un ffmpeg bavard remplit le tuyau
-/// stderr (64 Ko), se bloque, et on attend un stdout qui n'avance plus. La boucle d'attente
-/// tue le processus dès qu'on annule ou que le délai est dépassé : un clic sur « Annuler »
-/// n'attend pas la fin d'une vidéo de vingt minutes.
 pub fn lancer(cmd: &mut Command, delai: Duration, mut sur_ligne: impl FnMut(&str)) -> Res<Sortie> {
     stop()?;
     let mut enfant = cmd
@@ -134,7 +122,6 @@ pub fn lancer(cmd: &mut Command, delai: Duration, mut sur_ligne: impl FnMut(&str
     Ok(Sortie { code: etat.and_then(|e| e.code()), stdout, stderr, expire })
 }
 
-/// Les dernières lignes utiles d'une sortie d'erreur, pour un message qui tient à l'écran.
 pub fn fin_de(texte: &[u8]) -> String {
     let t = String::from_utf8_lossy(texte);
     let lignes: Vec<&str> = t.lines().filter(|l| !l.trim().is_empty()).collect();
@@ -169,12 +156,10 @@ pub fn tige(p: &Path) -> String {
 pub fn nom(p: &Path) -> String {
     p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string())
 }
-/// Extension en minuscules, sans le point.
 pub fn ext(p: &Path) -> String {
     p.extension().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default()
 }
 
-/// Jamais d'écrasement : « nom.ext » déjà pris devient « nom (1).ext », « nom (2).ext »...
 pub fn libre(p: &Path) -> PathBuf {
     if !p.exists() {
         return p.to_path_buf();
@@ -184,14 +169,12 @@ pub fn libre(p: &Path) -> PathBuf {
 }
 
 pub fn montrer_dans_explorateur(p: &Path) {
-    // explorer renvoie 1 même quand ça marche : on ne regarde pas son code
     let _ = Command::new("explorer.exe").arg("/select,").arg(p).spawn();
 }
 pub fn ouvrir_dossier(p: &Path) {
     let _ = Command::new("explorer.exe").arg(p).spawn();
 }
 
-/// Durée lisible : « 3,2 s », « 45 s », « 2 min 05 s ».
 pub fn duree(s: f64) -> String {
     if s < 10.0 {
         format!("{s:.1} s").replace('.', ",")
@@ -202,7 +185,6 @@ pub fn duree(s: f64) -> String {
     }
 }
 
-/// « 1:05 » ou « 1:02:03 » pour une position dans une vidéo ou un son.
 pub fn minutage(s: f64) -> String {
     let t = s.max(0.0).round() as u64;
     if t >= 3600 {

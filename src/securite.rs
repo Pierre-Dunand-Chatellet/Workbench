@@ -1,11 +1,3 @@
-//! Analyse de sécurité d'un dossier : Windows Defender, puis quelques signaux locaux.
-//!
-//! Couche 1 - Windows Defender (MpCmdRun.exe), sans remédiation : il signale, il ne touche à rien.
-//! Couche 2 - signaux locaux, des HEURISTIQUES : extension exécutable, double extension
-//! trompeuse, caractère RLO, programme Windows déguisé, macros Office, zip qui contient des
-//! programmes. Ils ne remplacent pas un antivirus : ils disent « regardez ce fichier ».
-//!
-//! Ce module ne supprime, ne déplace et ne met en quarantaine RIEN.
 use crate::moteur::{self, pluriel, stop, Res};
 use std::collections::BTreeMap;
 use std::fs;
@@ -71,9 +63,7 @@ impl Resultat {
     }
 }
 
-/// Un disque entier peut prendre longtemps ; au-delà on abandonne.
 const DELAI_DEFENDER: Duration = Duration::from_secs(1800);
-/// On ne lit que le début des fichiers.
 const LECTURE: usize = 4096;
 const MAX_NOMS_ZIP: usize = 10_000;
 const RLO: char = '\u{202e}';
@@ -82,10 +72,7 @@ const EXT_EXEC: &[&str] = &[
     "exe", "scr", "com", "pif", "bat", "cmd", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "lnk", "msi", "msp", "dll", "cpl", "jar", "reg", "scf", "inf", "gadget", "application",
     "appref-ms",
 ];
-/// Extensions sous lesquelles un programme Windows (en-tête MZ/PE) est NORMAL, en plus de
-/// EXT_EXEC : sinon chaque module Python (.pyd) ou pilote d'un dossier de dev passerait pour « Suspect ».
 const EXT_PE: &[&str] = &["sys", "ocx", "drv", "efi", "mui", "pyd", "node", "ax", "winmd", "tlb", "mun", "acm", "tsp", "bin", "ime", "rll"];
-/// Ce qu'un fichier piégé prétend être : « facture.pdf.exe ».
 const EXT_LEURRES: &[&str] = &[
     "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "rtf", "txt", "csv", "jpg", "jpeg", "png", "gif", "bmp", "webp", "heic", "mp3", "wav", "mp4", "mov", "avi", "mkv", "zip", "rar", "7z",
     "html", "htm",
@@ -93,8 +80,6 @@ const EXT_LEURRES: &[&str] = &[
 const EXT_MACROS: &[&str] = &["docm", "dotm", "xlsm", "xltm", "xlam", "pptm", "potm", "ppsm", "sldm"];
 const EXT_OOXML: &[&str] = &["docx", "dotx", "xlsx", "xltx", "pptx", "potx", "ppsx"];
 
-// ------------------------------------------------------------------ couche 2 : signaux locaux
-/// Extension en minuscules sans le point, comme os.path.splitext (« .bashrc » n'en a pas).
 fn extension(nom: &str) -> String {
     let n = nom.replace(RLO, "");
     match n.rfind('.') {
@@ -103,7 +88,6 @@ fn extension(nom: &str) -> String {
     }
 }
 
-/// Signaux qui ne demandent que le NOM du fichier.
 pub fn signaux_nom(nom: &str) -> Vec<(Gravite, String)> {
     let mut res = Vec::new();
     if nom.contains(RLO) {
@@ -124,8 +108,6 @@ pub fn signaux_nom(nom: &str) -> Vec<(Gravite, String)> {
     res
 }
 
-/// En-tête MZ ET signature PE à l'offset annoncé : un simple texte commençant par « MZ » ne
-/// suffit pas à faire un programme.
 fn est_pe(debut: &[u8]) -> bool {
     if debut.len() < 0x40 || &debut[..2] != b"MZ" {
         return false;
@@ -134,7 +116,6 @@ fn est_pe(debut: &[u8]) -> bool {
     d >= 0x40 && d + 4 <= debut.len() && &debut[d..d + 4] == b"PE\0\0"
 }
 
-/// Signaux qui regardent le contenu (début du fichier, ou répertoire d'un zip).
 pub fn signaux_contenu(chemin: &Path, debut: &[u8]) -> Vec<(Gravite, String)> {
     let mut res = Vec::new();
     let ext = extension(&moteur::nom(chemin));
@@ -144,7 +125,6 @@ pub fn signaux_contenu(chemin: &Path, debut: &[u8]) -> Vec<(Gravite, String)> {
         res.push((Gravite::Suspect, format!("programme Windows déguisé : contenu exécutable sous {sous}")));
     }
     if debut.starts_with(b"PK\x03\x04") && (EXT_OOXML.contains(&e) || e == "zip") {
-        // zip illisible : pas notre affaire ici
         let noms: Vec<String> = fs::File::open(chemin)
             .ok()
             .and_then(|f| zip::ZipArchive::new(f).ok())
@@ -164,13 +144,12 @@ pub fn signaux_contenu(chemin: &Path, debut: &[u8]) -> Vec<(Gravite, String)> {
     res
 }
 
-/// Tous les fichiers du dossier, sans suivre liens ni jonctions, illisibles ignorés.
 fn fichiers(dossier: &Path, liste: &mut Vec<PathBuf>) -> Res<()> {
     let Ok(lu) = fs::read_dir(dossier) else { return Ok(()) };
     for e in lu.flatten() {
         let Ok(t) = e.file_type() else { continue };
         if t.is_symlink() {
-            continue; // lien symbolique ou jonction
+            continue;
         }
         if t.is_dir() {
             fichiers(&e.path(), liste)?;
@@ -184,7 +163,6 @@ fn fichiers(dossier: &Path, liste: &mut Vec<PathBuf>) -> Res<()> {
     Ok(())
 }
 
-/// (signaux, nombre de fichiers examinés).
 pub fn analyse_locale(dossier: &Path, progress: &dyn Fn(f32)) -> Res<(Vec<Signal>, usize)> {
     let mut liste = Vec::new();
     fichiers(dossier, &mut liste)?;
@@ -197,7 +175,6 @@ pub fn analyse_locale(dossier: &Path, progress: &dyn Fn(f32)) -> Res<(Vec<Signal
             progress(n as f32 / liste.len().max(1) as f32);
         }
         let mut trouves = signaux_nom(&moteur::nom(p));
-        // verrouillé, droits : on garde les signaux du nom
         let lu = fs::File::open(p).and_then(|mut f| f.read(&mut debut)).unwrap_or(0);
         trouves.extend(signaux_contenu(p, &debut[..lu]));
         signaux.extend(trouves.into_iter().map(|(gravite, raison)| Signal { gravite, chemin: p.clone(), raison }));
@@ -206,13 +183,10 @@ pub fn analyse_locale(dossier: &Path, progress: &dyn Fn(f32)) -> Res<(Vec<Signal
     Ok((signaux, liste.len()))
 }
 
-// ------------------------------------------------------------------ couche 1 : Windows Defender
 fn version(nom: &str) -> Vec<u64> {
     nom.split(|c: char| !c.is_ascii_digit()).filter_map(|x| x.parse().ok()).collect()
 }
 
-/// MpCmdRun.exe le plus récent de Platform\<version>\ (mis à jour par Windows), sinon celui de
-/// Program Files. None si aucun.
 pub fn trouver_mpcmdrun() -> Option<PathBuf> {
     let var = |n: &str, defaut: &str| PathBuf::from(std::env::var_os(n).unwrap_or_else(|| defaut.into()));
     let plateforme = var("ProgramData", r"C:\ProgramData").join("Microsoft").join("Windows Defender").join("Platform");
@@ -221,14 +195,11 @@ pub fn trouver_mpcmdrun() -> Option<PathBuf> {
     versions.into_iter().map(|d| d.join("MpCmdRun.exe")).chain([var("ProgramFiles", r"C:\Program Files").join("Windows Defender").join("MpCmdRun.exe")]).find(|p| p.is_file())
 }
 
-/// « clé : valeur » d'une ligne de MpCmdRun, si la clé est l'une de `cles` (casse ignorée).
 fn valeur<'a>(ligne: &'a str, cles: &[&str]) -> Option<&'a str> {
     let (cle, v) = ligne.split_once(':')?;
     (cles.contains(&cle.trim().to_lowercase().as_str()) && !v.trim().is_empty()).then(|| v.trim())
 }
 
-/// [(nom de la menace, chemin ou None)] depuis la sortie de MpCmdRun -Scan. Une menace sans
-/// ligne « file : » (rare) est gardée avec un chemin None.
 pub fn lire_sortie_defender(texte: &str) -> Vec<(String, Option<String>)> {
     let mut res = Vec::new();
     let mut courante: Option<(String, bool)> = None;
@@ -249,8 +220,6 @@ pub fn lire_sortie_defender(texte: &str) -> Vec<(String, Option<String>)> {
     res
 }
 
-/// La console de MpCmdRun parle la page de codes OEM (CP850 en français), pas UTF-8 : un
-/// chemin accentué lu en UTF-8 ne désignerait plus aucun fichier.
 fn decoder(brut: &[u8]) -> String {
     if let Ok(s) = std::str::from_utf8(brut) {
         return s.to_string();
@@ -260,13 +229,10 @@ fn decoder(brut: &[u8]) -> String {
     }
     const CP_OEMCP: u32 = 1;
     let mut large = vec![0u16; brut.len()];
-    // SAFETY : les deux tampons sont valides sur les longueurs passées ; un octet OEM donne au
-    // plus une unité UTF-16, `large` est donc assez grand.
     let n = unsafe { MultiByteToWideChar(CP_OEMCP, 0, brut.as_ptr(), brut.len() as i32, large.as_mut_ptr(), large.len() as i32) };
     String::from_utf16_lossy(&large[..n.max(0) as usize])
 }
 
-/// (état, [(menace, chemin)], détail). `exe` None = Defender introuvable.
 pub fn analyse_defender(dossier: &Path, exe: Option<&Path>, delai: Duration) -> Res<(Defender, Vec<(String, Option<String>)>, String)> {
     let Some(exe) = exe.filter(|e| e.is_file()) else {
         return Ok((Defender::Indisponible, vec![], "MpCmdRun.exe introuvable".into()));
@@ -300,9 +266,6 @@ pub fn analyse_defender(dossier: &Path, exe: Option<&Path>, delai: Duration) -> 
     })
 }
 
-// ------------------------------------------------------------------ les deux ensemble
-/// Un fichier = une ligne, avec sa gravité la plus haute et toutes ses raisons ; triées
-/// Menace > Suspect > À vérifier, puis par nom.
 pub fn trier(signaux: Vec<Signal>) -> Vec<Signal> {
     let mut groupes: BTreeMap<String, Vec<Signal>> = BTreeMap::new();
     for s in signaux {
@@ -325,7 +288,6 @@ pub fn trier(signaux: Vec<Signal>) -> Vec<Signal> {
     lignes
 }
 
-/// Analyse complète. Locale d'abord (rapide, elle compte les fichiers), puis Defender.
 pub fn analyser(dossier: &Path, exe: Option<&Path>, progress: &dyn Fn(f32)) -> Res<Resultat> {
     if !dossier.is_dir() {
         return Err(format!("« {} » n'est pas un dossier.", dossier.display()).into());
@@ -335,7 +297,6 @@ pub fn analyser(dossier: &Path, exe: Option<&Path>, progress: &dyn Fn(f32)) -> R
     progress(0.35);
     let (defender, menaces, detail) = analyse_defender(dossier, exe, DELAI_DEFENDER)?;
     for (nom, chemin) in menaces {
-        // « C:\x\a.zip->b.exe » : le fichier à montrer dans l'explorateur est le zip
         let (conteneur, dedans) = match chemin.as_deref().and_then(|c| c.split_once("->")) {
             Some((c, d)) => (Some(c.to_string()), Some(d.to_string())),
             None => (chemin, None),
@@ -356,10 +317,6 @@ mod tests {
     use crate::convert::tests::dossier;
     use std::io::Write;
 
-    // Aucun test ne crée de fichier malveillant ni le fichier EICAR : les signaux sont simulés
-    // avec des fichiers anodins renommés, et la sortie « menaces » de Defender avec un faux
-    // MpCmdRun (.bat qui imite sa sortie).
-
     fn gravites(nom: &str) -> Vec<Gravite> {
         signaux_nom(nom).into_iter().map(|s| s.0).collect()
     }
@@ -368,13 +325,12 @@ mod tests {
     fn signaux_du_nom() {
         assert_eq!(gravites("facture.pdf.exe"), [Gravite::Suspect]);
         assert_eq!(gravites("installeur.exe"), [Gravite::AVerifier]);
-        assert_eq!(gravites("v1.2.exe"), [Gravite::AVerifier]); // « 2 » n'est pas un leurre
+        assert_eq!(gravites("v1.2.exe"), [Gravite::AVerifier]);
         assert_eq!(gravites("budget.xlsm"), [Gravite::AVerifier]);
         assert_eq!(gravites("photo\u{202e}gpj.exe"), [Gravite::Suspect, Gravite::AVerifier]);
         assert!(gravites("photo.jpg").is_empty() && gravites(".bashrc").is_empty() && gravites("LISEZMOI").is_empty());
     }
 
-    /// Un faux programme : « MZ », l'offset 0x40 à 0x3C, puis « PE\0\0 ». Rien d'exécutable.
     fn faux_pe() -> Vec<u8> {
         let mut v = vec![0u8; 0x48];
         v[..2].copy_from_slice(b"MZ");
@@ -387,7 +343,7 @@ mod tests {
     fn signaux_du_contenu_et_tri() {
         let d = dossier("securite");
         fs::write(d.join("vacances.jpg"), faux_pe()).unwrap();
-        fs::write(d.join("module.pyd"), faux_pe()).unwrap(); // normal sous cette extension
+        fs::write(d.join("module.pyd"), faux_pe()).unwrap();
         fs::write(d.join("texte.txt"), b"MZ ceci est juste un texte qui commence par MZ et rien de plus, vraiment rien du tout").unwrap();
         fs::write(d.join("script.bat"), b"@echo bonjour").unwrap();
         fs::create_dir_all(d.join("sous")).unwrap();
@@ -411,12 +367,10 @@ mod tests {
         );
         assert!(lignes[1].raison.contains("2 programme(s)") && lignes[1].raison.contains("lance.cmd"));
 
-        // Defender absent : l'analyse locale reste, et le dit
         let r = analyser(&d, None, &|_| {}).unwrap();
         assert_eq!((r.defender, r.nb_fichiers, r.signaux.len()), (Defender::Indisponible, 6, 4));
         assert_eq!(r.message_defender(), "Defender indisponible, seule l'analyse locale a été faite");
 
-        // faux MpCmdRun qui annonce une menace dans le zip : code 2, lignes Threat / file
         let faux = d.join("MpCmdRun.bat");
         let zip_ = d.join("sous").join("lot.zip");
         fs::write(&faux, format!("@echo off\r\necho Threat                  : Faux:Test/Essai\r\necho Resources               : 1 total\r\necho     file                : {}-^>setup.exe\r\nexit /b 2\r\n", zip_.display())).unwrap();
@@ -426,7 +380,6 @@ mod tests {
         assert_eq!(r.signaux[0].chemin, zip_);
         assert!(r.signaux[0].raison.contains("Faux:Test/Essai") && r.signaux[0].raison.contains("dans « setup.exe »"), "{}", r.signaux[0].raison);
         assert_eq!(r.message_defender(), "Defender : 1 menace trouvée");
-        // la menace et le signal local du même zip tiennent sur une seule ligne (le .bat ajoute la sienne)
         assert_eq!(r.signaux.iter().filter(|s| s.chemin == zip_).count(), 1);
         fs::remove_dir_all(&d).unwrap();
     }
@@ -442,8 +395,6 @@ mod tests {
         assert_eq!(decoder(&[b'd', b'o', b's', b's', b'i', b'e', b'r', b' ', 0x82, b't', 0x82]), "dossier été");
     }
 
-    /// Le vrai Defender, sur un dossier sain qu'on vient de créer. S'il est désactivé sur la
-    /// machine, le test le dit et passe : « indisponible » est une réponse prévue.
     #[test]
     fn vrai_defender_sur_dossier_sain() {
         let d = dossier("defender");
