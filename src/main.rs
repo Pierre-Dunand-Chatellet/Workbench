@@ -44,16 +44,19 @@ pub struct DefOutil {
 const fn def(cle: Outil, titre: &'static str, sous: &'static str, teinte: Color32, encre: Color32, glyphe: &'static str, refus: &'static str) -> DefOutil {
     DefOutil { cle, titre, sous, teinte, encre, glyphe, refus }
 }
+const fn rvb(r: u8, g: u8, b: u8) -> Color32 {
+    Color32::from_rgb(r, g, b)
+}
 pub const OUTILS: [DefOutil; 9] = [
-    def(Outil::Convertir, "Convertir un fichier", "Changer le format", ACCENT_PALE, ACCENT, "⇄", "Images, vidéos ou sons"),
-    def(Outil::Fond, "Enlever le fond", "Garder le sujet seul", BLEU_PALE, BLEU, "✂", "Images seulement"),
-    def(Outil::Taille, "Redimensionner", "Agrandir ou réduire", VERT_PALE, VERT, "⤡", "Images ou vidéos"),
-    def(Outil::Couper, "Couper", "Garder un passage d'une vidéo ou d'un son", SARCELLE_PALE, SARCELLE, "◫", "Vidéos ou sons"),
-    def(Outil::Archives, "Archives", "Extraire ou créer un zip", PECHE, BRUN, "▤", ""),
-    def(Outil::Securite, "Analyse de sécurité", "Vérifier un dossier", ROUGE_PALE, ROUGE, "⛨", "Dossier seulement"),
-    def(Outil::Qr, "QR code", "Un lien, un texte ou un Wi-Fi à scanner", AMBRE_PALE, AMBRE, "▦", "N'utilise pas de fichier"),
-    def(Outil::Mdp, "Mots de passe", "En tirer un solide au hasard", PRUNE_PALE, PRUNE, "✱", "N'utilise pas de fichier"),
-    def(Outil::Empreintes, "Empreintes", "Vérifier qu'un fichier est le bon", ARDOISE_PALE, ARDOISE, "#", "Fichier seulement"),
+    def(Outil::Convertir, "Convertir", "Changer le format", rvb(0x2D, 0x6C, 0xDF), BLANC, "⇄", "Images, vidéos ou sons"),
+    def(Outil::Fond, "Enlever le fond", "Garder le sujet seul", rvb(0xD9, 0x48, 0x22), BLANC, "✂", "Images seulement"),
+    def(Outil::Taille, "Redimensionner", "Agrandir ou réduire", rvb(0x16, 0x86, 0x58), BLANC, "⤡", "Images ou vidéos"),
+    def(Outil::Couper, "Couper", "Garder un passage d'une vidéo ou d'un son", rvb(0x85, 0x3F, 0xC9), BLANC, "◫", "Vidéos ou sons"),
+    def(Outil::Archives, "Archives", "Extraire ou créer un zip", rvb(0xB7, 0x79, 0x0A), BLANC, "▤", ""),
+    def(Outil::Securite, "Sécurité", "Vérifier un dossier", rvb(0xC8, 0x2A, 0x4E), BLANC, "⛨", "Dossier seulement"),
+    def(Outil::Qr, "QR code", "Un lien, un texte ou un Wi-Fi à scanner", rvb(0x0B, 0x84, 0x91), BLANC, "▦", "N'utilise pas de fichier"),
+    def(Outil::Mdp, "Mots de passe", "En tirer un solide au hasard", rvb(0x4B, 0x51, 0x60), BLANC, "✱", "N'utilise pas de fichier"),
+    def(Outil::Empreintes, "Empreintes", "Vérifier qu'un fichier est le bon", rvb(0x7A, 0x5C, 0x3E), BLANC, "#", "Fichier seulement"),
 ];
 
 pub struct Depose {
@@ -424,7 +427,7 @@ impl App {
         }
         let n = medias.len();
         self.ajouter(medias, Some(z.vers));
-        self.toast(format!("« {} » : {n} média{1} ajouté{1} · résultats dans « {2}_workbench »", nom(&z.zip), pluriel(n), tige(&z.zip)));
+        self.toast(format!("« {} » : {n} média{1} ajouté{1}, résultats dans « {2}_workbench »", nom(&z.zip), pluriel(n), tige(&z.zip)));
     }
 
     pub fn dossier_sortie(&self, src: &Path) -> PathBuf {
@@ -585,7 +588,7 @@ impl App {
                     let taille = z.metadata().map_or(0, |m| m.len());
                     self.bilan = Some(Bilan {
                         titre: "C'est prêt !".into(),
-                        detail: format!("« {} » · {}\ndans « {} »", nom(&z), poids(taille), z.parent().unwrap_or(&z).display()),
+                        detail: format!("« {} », {}\ndans « {} »", nom(&z), poids(taille), z.parent().unwrap_or(&z).display()),
                         montrer: Some(z.clone()),
                         voir_zip: Some(z),
                         ..Default::default()
@@ -605,7 +608,7 @@ impl App {
         let (n, total) = (faits.len(), faits.iter().filter_map(|p| p.metadata().ok()).map(|m| m.len()).sum::<u64>());
         self.bilan = Some(Bilan {
             titre: "C'est prêt !".into(),
-            detail: format!("{n} fichier{} · {} · dans « {} »", pluriel(n), poids(total), premier.parent().map(nom).unwrap_or_default()),
+            detail: format!("{n} fichier{}, {}, dans « {} »", pluriel(n), poids(total), premier.parent().map(nom).unwrap_or_default()),
             montrer: Some(premier.clone()),
             recommencer: true,
             ..Default::default()
@@ -624,7 +627,7 @@ impl App {
             ui.vertical_centered(|ui| {
                 anneau(ui, t.frac, temps);
                 ui.label(gras(&t.message, 15.0, TXT));
-                ui.label(dessin::t(format!("{} · {} s", t.phase, t.debut.elapsed().as_secs()), 12.0, MUTED));
+                ui.label(dessin::t(format!("{}, {} s", t.phase, t.debut.elapsed().as_secs()), 12.0, MUTED));
                 ui.add_space(6.0);
                 jauge(ui, t.frac);
                 ui.add_space(6.0);
@@ -665,20 +668,20 @@ impl App {
         egui::Panel::top("haut").frame(cadre).show(root, |ui| {
             ui.horizontal(|ui| {
                 let logo = ui.add(egui::Image::new(&self.logo).fit_to_exact_size(Vec2::splat(34.0)).sense(Sense::click()));
-                let mot = ui.add(egui::Label::new(titre("Workbench", 16.0)).sense(Sense::click()));
+                let mot = ui.add(egui::Label::new(titre("Workbench", 20.0)).sense(Sense::click()));
                 let mut accueil = logo.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() | mot.on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
                 if self.outil != Outil::Accueil {
                     ui.add_space(10.0);
-                    accueil |= bouton(ui, "‹  Tous les outils", Bouton::Normal, true, false).clicked();
+                    accueil |= bouton(ui, "Tous les outils", Bouton::Normal, true, false).clicked();
                 }
                 if accueil {
                     self.aller(Outil::Accueil);
                 }
                 ui.add_space(14.0);
-                egui::Frame::new().fill(SOFT).stroke(Stroke::new(1.0, SOFT_LINE)).inner_margin(egui::Margin::symmetric(9, 5)).show(ui, |ui| {
+                egui::Frame::new().fill(SOFT).stroke(Stroke::new(1.0, SOFT_LINE)).corner_radius(8).inner_margin(egui::Margin::symmetric(9, 5)).show(ui, |ui| {
                     let premier = self.fichiers.first();
                     let (rect, _) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
-                    ui.painter().rect_filled(rect, 0, premier.map_or(ACCENT_PALE, |f| panneaux::teinte(f.genre)));
+                    ui.painter().rect_filled(rect, 5, premier.map_or(ACCENT_PALE, |f| panneaux::teinte(f.genre)));
                     match premier {
                         None => {
                             ui.label(dessin::t("Aucun fichier", 14.0, TXT));
@@ -775,7 +778,7 @@ impl App {
             ui.label(titre("C'est prêt !", 21.0));
             let n = f.produits.len();
             let quoi = if n == 1 { nom(&produit) } else { format!("{n} fichiers, à commencer par « {} »", nom(&produit)) };
-            ui.label(dessin::t(format!("{quoi} · {}", poids(f.total)), 14.5, TXT2));
+            ui.label(dessin::t(format!("{quoi}, {}", poids(f.total)), 14.5, TXT2));
             ui.label(dessin::t(format!("enregistré dans « {} »", produit.parent().unwrap_or(&produit).display()), 13.0, MUTED));
             if let (Some(l0), Some(h0), Some(l1), Some(h1)) = (f.i0.l, f.i0.h, f.i1.l, f.i1.h) {
                 if (l0, h0) != (l1, h1) {
@@ -783,7 +786,7 @@ impl App {
                 }
             }
             ui.add_space(8.0);
-            let px = |i: &Info| i.l.map(|l| format!(" · {l} px")).unwrap_or_default();
+            let px = |i: &Info| i.l.map(|l| format!(", {l} px")).unwrap_or_default();
             match (&avant, &apres) {
                 (Some(a), Some(b)) => self.comparateur(ui, a, b, &mut f.x, (&format!("avant{}", px(&f.i0)), &format!("après{}", px(&f.i1)))),
                 (None, Some(b)) => {

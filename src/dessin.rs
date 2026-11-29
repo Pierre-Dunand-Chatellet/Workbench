@@ -3,17 +3,17 @@ use eframe::egui::{self, pos2, vec2, Align2, Color32, FontFamily, FontId, Pos2, 
 const fn c(r: u8, g: u8, b: u8) -> Color32 {
     Color32::from_rgb(r, g, b)
 }
-pub const BG: Color32 = c(0xE7, 0xE2, 0xD7);
-pub const CARD: Color32 = c(0xF3, 0xEF, 0xE6);
-pub const LINE: Color32 = c(0xC4, 0xBD, 0xAC);
-pub const SOFT: Color32 = c(0xEC, 0xE7, 0xDC);
-pub const SOFT_LINE: Color32 = c(0xD3, 0xCC, 0xBB);
-pub const ACCENT: Color32 = c(0x6B, 0x2A, 0x8F);
-pub const ACCENT_DARK: Color32 = c(0x54, 0x1F, 0x72);
-pub const ACCENT_PALE: Color32 = c(0xE6, 0xD6, 0xEF);
-pub const TXT: Color32 = c(0x16, 0x13, 0x0F);
-pub const TXT2: Color32 = c(0x4A, 0x44, 0x38);
-pub const MUTED: Color32 = c(0x5F, 0x58, 0x49);
+pub const BG: Color32 = c(0xEE, 0xF0, 0xF3);
+pub const CARD: Color32 = c(0xFF, 0xFF, 0xFF);
+pub const LINE: Color32 = c(0xCF, 0xD3, 0xDA);
+pub const SOFT: Color32 = c(0xE4, 0xE7, 0xEC);
+pub const SOFT_LINE: Color32 = c(0xD6, 0xDA, 0xE1);
+pub const ACCENT: Color32 = c(0x2D, 0x6C, 0xDF);
+pub const ACCENT_DARK: Color32 = c(0x1F, 0x4F, 0xB0);
+pub const ACCENT_PALE: Color32 = c(0xDD, 0xE8, 0xFB);
+pub const TXT: Color32 = c(0x15, 0x17, 0x1C);
+pub const TXT2: Color32 = c(0x3A, 0x3F, 0x48);
+pub const MUTED: Color32 = c(0x5A, 0x5F, 0x6A);
 pub const VERT: Color32 = c(0x2F, 0x6B, 0x45);
 pub const VERT_PALE: Color32 = c(0xD5, 0xE6, 0xDA);
 pub const PECHE: Color32 = c(0xEF, 0xDC, 0xCB);
@@ -24,16 +24,10 @@ pub const ROUGE: Color32 = c(0x9C, 0x2F, 0x2F);
 pub const ROUGE_TXT: Color32 = c(0x7E, 0x25, 0x25);
 pub const AMBRE_PALE: Color32 = c(0xF0, 0xE2, 0xB8);
 pub const AMBRE: Color32 = c(0x7A, 0x5A, 0x0E);
-pub const BLEU_PALE: Color32 = c(0xD9, 0xE1, 0xEE);
-pub const BLEU: Color32 = c(0x35, 0x50, 0x8C);
-pub const SARCELLE_PALE: Color32 = c(0xD2, 0xE7, 0xE4);
-pub const SARCELLE: Color32 = c(0x1E, 0x6A, 0x63);
-pub const PRUNE_PALE: Color32 = c(0xEB, 0xD5, 0xE0);
-pub const PRUNE: Color32 = c(0x8A, 0x2F, 0x5C);
 pub const ARDOISE_PALE: Color32 = c(0xDC, 0xDD, 0xE3);
 pub const ARDOISE: Color32 = c(0x45, 0x4B, 0x66);
-pub const TIRET: Color32 = c(0xB3, 0xAB, 0x98);
-pub const DAMIER: Color32 = c(0xDD, 0xD7, 0xC9);
+pub const TIRET: Color32 = c(0xA9, 0xAE, 0xB8);
+pub const DAMIER: Color32 = c(0xE1, 0xE4, 0xE9);
 pub const BLANC: Color32 = Color32::WHITE;
 
 pub const REGLAGES: f32 = 290.0;
@@ -43,9 +37,9 @@ pub fn polices(ctx: &egui::Context) {
     let mut ajouter = |nom: &str, octets: Vec<u8>| {
         f.font_data.insert(nom.into(), std::sync::Arc::new(egui::FontData::from_owned(octets)));
     };
-    ajouter("geist", include_bytes!("../assets/fonts/Geist-Regular.ttf").to_vec());
-    ajouter("geist-gras", include_bytes!("../assets/fonts/Geist-Bold.ttf").to_vec());
-    ajouter("syne", include_bytes!("../assets/fonts/Syne-ExtraBold.ttf").to_vec());
+    ajouter("texte", include_bytes!("../assets/fonts/SchibstedGrotesk-Regular.ttf").to_vec());
+    ajouter("texte-gras", include_bytes!("../assets/fonts/SchibstedGrotesk-Bold.ttf").to_vec());
+    ajouter("titre", include_bytes!("../assets/fonts/SchibstedGrotesk-ExtraBold.ttf").to_vec());
     ajouter("mono", include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf").to_vec());
     let mut secours = Vec::new();
     for (nom, fichier) in [("segoe", "segoeui.ttf"), ("segoe-gras", "segoeuib.ttf"), ("symboles", "seguisym.ttf")] {
@@ -58,10 +52,10 @@ pub fn polices(ctx: &egui::Context) {
         let ordre = if gras { ["segoe-gras", "segoe", "symboles"] } else { ["segoe", "segoe-gras", "symboles"] };
         premieres.iter().map(|s| s.to_string()).chain(ordre.iter().filter(|s| secours.iter().any(|x| x == *s)).map(|s| s.to_string())).collect()
     };
-    f.families.insert(FontFamily::Proportional, avec(&["geist"], false));
+    f.families.insert(FontFamily::Proportional, avec(&["texte"], false));
     f.families.insert(FontFamily::Monospace, avec(&["mono"], false));
-    f.families.insert(FontFamily::Name("gras".into()), avec(&["geist-gras"], true));
-    f.families.insert(FontFamily::Name("titre".into()), avec(&["syne", "geist-gras"], true));
+    f.families.insert(FontFamily::Name("gras".into()), avec(&["texte-gras"], true));
+    f.families.insert(FontFamily::Name("titre".into()), avec(&["titre", "texte-gras"], true));
     ctx.set_fonts(f);
 }
 
@@ -70,14 +64,14 @@ pub fn theme(ctx: &egui::Context) {
     v.panel_fill = BG;
     v.window_fill = CARD;
     v.window_stroke = Stroke::new(1.0, LINE);
-    v.window_corner_radius = 0.into();
+    v.window_corner_radius = 12.into();
     v.extreme_bg_color = CARD;
     v.override_text_color = Some(TXT);
     v.selection.bg_fill = ACCENT_PALE;
     v.selection.stroke = Stroke::new(1.0, ACCENT_DARK);
     v.hyperlink_color = ACCENT;
     for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
-        w.corner_radius = 0.into();
+        w.corner_radius = 6.into();
         w.fg_stroke.color = TXT;
     }
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, SOFT_LINE);
@@ -120,7 +114,7 @@ pub fn mono(s: impl Into<String>, taille: f32, couleur: Color32) -> RichText {
     RichText::new(s).font(FontId::monospace(taille)).color(couleur)
 }
 pub fn titre(s: &str, taille: f32) -> RichText {
-    RichText::new(s.to_uppercase()).font(FontId::new(taille, FontFamily::Name("titre".into()))).color(TXT)
+    RichText::new(s).font(FontId::new(taille, FontFamily::Name("titre".into()))).color(TXT)
 }
 pub fn police_gras(taille: f32) -> FontId {
     FontId::new(taille, FontFamily::Name("gras".into()))
@@ -130,6 +124,7 @@ pub fn carte<R>(ui: &mut Ui, fond: Color32, bordure: Color32, contenu: impl FnOn
     egui::Frame::new()
         .fill(fond)
         .stroke(Stroke::new(1.0, bordure))
+        .corner_radius(12)
         .inner_margin(14.0)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -156,7 +151,7 @@ pub fn bouton(ui: &mut Ui, texte: &str, genre: Bouton, petit: bool, large: bool)
     let r = ui
         .scope(|ui| {
             ui.spacing_mut().button_padding = if petit { vec2(12.0, 7.0) } else { vec2(18.0, 11.0) };
-            let mut b = egui::Button::new(mono(texte.to_uppercase(), if petit { 11.5 } else { 12.5 }, encre)).fill(fond).stroke(filet).corner_radius(0);
+            let mut b = egui::Button::new(gras(texte, if petit { 13.5 } else { 15.0 }, encre)).fill(fond).stroke(filet).corner_radius(8);
             if large {
                 b = b.min_size(vec2(ui.available_width(), 0.0));
             }
@@ -164,7 +159,7 @@ pub fn bouton(ui: &mut Ui, texte: &str, genre: Bouton, petit: bool, large: bool)
         })
         .inner;
     if actif && r.hovered() {
-        ui.painter().rect_filled(r.rect, 0, if genre == Bouton::Primaire { Color32::from_black_alpha(40) } else { Color32::from_black_alpha(14) });
+        ui.painter().rect_filled(r.rect, 8, if genre == Bouton::Primaire { Color32::from_black_alpha(40) } else { Color32::from_black_alpha(14) });
     }
     r.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
@@ -190,8 +185,67 @@ pub fn icone(ui: &mut Ui, glyphe: &str, fond: Color32, encre: Color32, cote: f32
     r
 }
 pub fn icone_dans(ui: &Ui, rect: Rect, glyphe: &str, fond: Color32, encre: Color32) {
-    ui.painter().rect_filled(rect, 4.0, fond);
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, glyphe, FontId::proportional(rect.width() * 0.46), encre);
+    ui.painter().rect_filled(rect, rect.width() * 0.24, fond);
+    picto(ui.painter(), rect.shrink(rect.width() * 0.2), glyphe, encre);
+}
+
+pub fn picto(p: &egui::Painter, r: Rect, glyphe: &str, encre: Color32) {
+    let k = r.width() / 36.0;
+    let at = |x: f32, y: f32| pos2(r.left() + x * k, r.top() + y * k);
+    let s = Stroke::new((2.6 * k).max(1.4), encre);
+    let ligne = |pts: &[(f32, f32)]| p.add(Shape::line(pts.iter().map(|&(x, y)| at(x, y)).collect(), s));
+    let cadre = |x: f32, y: f32, w: f32, h: f32| p.rect_stroke(Rect::from_min_max(at(x, y), at(x + w, y + h)), 2.0 * k, s, StrokeKind::Middle);
+    match glyphe {
+        "⇄" => {
+            ligne(&[(6.0, 12.0), (28.0, 12.0)]);
+            ligne(&[(22.0, 6.0), (28.0, 12.0), (22.0, 18.0)]);
+            ligne(&[(30.0, 24.0), (8.0, 24.0)]);
+            ligne(&[(14.0, 18.0), (8.0, 24.0), (14.0, 30.0)]);
+        }
+        "✂" => {
+            p.circle_stroke(at(11.0, 11.0), 5.5 * k, s);
+            p.circle_stroke(at(11.0, 25.0), 5.5 * k, s);
+            ligne(&[(15.5, 14.0), (31.0, 28.0)]);
+            ligne(&[(15.5, 22.0), (31.0, 8.0)]);
+        }
+        "⤡" => {
+            ligne(&[(6.0, 30.0), (6.0, 6.0), (30.0, 6.0)]);
+            ligne(&[(14.0, 22.0), (30.0, 6.0)]);
+            ligne(&[(22.0, 6.0), (30.0, 6.0), (30.0, 14.0)]);
+        }
+        "◫" => {
+            ligne(&[(8.0, 6.0), (8.0, 30.0)]);
+            ligne(&[(28.0, 6.0), (28.0, 30.0)]);
+            ligne(&[(8.0, 18.0), (28.0, 18.0)]);
+        }
+        "▤" => {
+            cadre(6.0, 8.0, 24.0, 22.0);
+            ligne(&[(6.0, 14.0), (30.0, 14.0)]);
+            ligne(&[(15.0, 20.0), (21.0, 20.0)]);
+        }
+        "⛨" => {
+            ligne(&[(18.0, 4.0), (30.0, 9.0), (30.0, 18.0), (26.0, 26.0), (18.0, 32.0), (10.0, 26.0), (6.0, 18.0), (6.0, 9.0), (18.0, 4.0)]);
+        }
+        "▦" => {
+            cadre(6.0, 6.0, 9.0, 9.0);
+            cadre(21.0, 6.0, 9.0, 9.0);
+            cadre(6.0, 21.0, 9.0, 9.0);
+            cadre(21.0, 21.0, 9.0, 9.0);
+        }
+        "✱" => {
+            cadre(8.0, 16.0, 20.0, 14.0);
+            ligne(&[(12.0, 16.0), (12.0, 11.0), (14.0, 7.0), (18.0, 5.0), (22.0, 7.0), (24.0, 11.0), (24.0, 16.0)]);
+        }
+        "#" => {
+            ligne(&[(14.0, 6.0), (11.0, 30.0)]);
+            ligne(&[(25.0, 6.0), (22.0, 30.0)]);
+            ligne(&[(6.0, 13.0), (30.0, 13.0)]);
+            ligne(&[(5.0, 23.0), (29.0, 23.0)]);
+        }
+        autre => {
+            p.text(r.center(), Align2::CENTER_CENTER, autre, FontId::proportional(r.width() * 0.6), encre);
+        }
+    }
 }
 
 pub fn pointilles(ui: &Ui, r: Rect, trait_: Stroke, plein: f32, vide: f32) {
@@ -202,9 +256,7 @@ pub fn pointilles(ui: &Ui, r: Rect, trait_: Stroke, plein: f32, vide: f32) {
 pub fn zone_depot(ui: &mut Ui, titre_: &str, sous: &str, puces: &[(&str, Color32, Color32, Color32)]) -> bool {
     let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 176.0), Sense::click());
     let p = ui.painter();
-    if r.hovered() {
-        p.rect_filled(rect, 0, SOFT);
-    }
+    p.rect_filled(rect, 16, if r.hovered() { CARD } else { Color32::from_white_alpha(140) });
     pointilles(ui, rect.shrink(2.0), Stroke::new(2.0, if r.hovered() { ACCENT } else { TIRET }), 7.0, 5.0);
     let cx = rect.center().x;
     let haut = rect.top();
@@ -221,7 +273,7 @@ pub fn zone_depot(ui: &mut Ui, titre_: &str, sous: &str, puces: &[(&str, Color32
     let mut x = cx - (largeurs.iter().sum::<f32>() + 8.0 * (puces.len().max(1) - 1) as f32) / 2.0;
     for ((g, larg), (_, encre, fond, bord)) in textes.into_iter().zip(&largeurs).zip(puces) {
         let puce = Rect::from_min_size(pos2(x, haut + 134.0), vec2(*larg, 24.0));
-        p.rect(puce, 0, *fond, Stroke::new(1.0, *bord), StrokeKind::Inside);
+        p.rect(puce, 6, *fond, Stroke::new(1.0, *bord), StrokeKind::Inside);
         p.galley(puce.center() - g.size() / 2.0, g, *encre);
         x += larg + 8.0;
     }
