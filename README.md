@@ -83,14 +83,15 @@ Il faut : Rust (toolchain `stable-x86_64-pc-windows-gnu`), MinGW
 `onnxruntime` (le script y prend `onnxruntime.dll`).
 
 ```powershell
-.\build.ps1              # compile, assemble dist\Workbench\, vérifie (--smoke)
-.\build.ps1 -SansTest    # sans la vérification
+.\build.ps1                     # compile, assemble E:\04_Apps\Workbench\, vérifie (--smoke)
+.\build.ps1 -SansTest           # sans la vérification
+.\build.ps1 -Dossier <chemin>   # assemble ailleurs (dossier de test)
 ```
 
 Le script range la compilation dans `%USERPROFILE%\workbench-target` (le disque du projet est en
-exFAT, sans les liens physiques dont cargo a besoin). `dist\Workbench\` contient `Workbench.exe`
-(6 Mo, polices comprises), `ffmpeg\` (~425 Mo), `onnxruntime.dll` et les licences. Un raccourci
-`Workbench.lnk` du menu Démarrer pointe sur `dist\Workbench\Workbench.exe`.
+exFAT, sans les liens physiques dont cargo a besoin). L'appli installée, `E:\04_Apps\Workbench\`,
+contient `Workbench.exe` (6 Mo, polices comprises), `ffmpeg\` (~425 Mo), `onnxruntime.dll` et les
+licences. Un raccourci `Workbench.lnk` du menu Démarrer pointe sur `E:\04_Apps\Workbench\Workbench.exe`.
 
 Pour lancer depuis les sources : `cargo run` (ffmpeg du `PATH` ; le détourage demande
 `onnxruntime.dll` à côté de l'exécutable compilé).
@@ -123,11 +124,10 @@ allumée ouvre l'outil avec ce qui le concerne. Le logo et « ‹ Tous les outil
 l'accueil. Des fichiers glissés sur l'icône de `Workbench.exe` arrivent comme s'ils avaient été
 déposés sur l'accueil.
 
-Palette (même famille que le portfolio, version claire) : fond « papier » `#E7E2D7`, carte
-`#F3EFE6`, texte « encre » `#16130F`, ligne `#C4BDAC`, accent aubergine `#6B2A8F`. Polices :
-Syne ExtraBold pour les titres (en capitales, jamais sur des chiffres : son « 1 » ressemble à un
-« I »), Geist pour le texte, JetBrains Mono pour les boutons, les tailles et les chemins. Elles
-sont **dans le .exe** (`assets\fonts\`, licence SIL OFL) ; les symboles qui leur manquent viennent
+Palette (`src\dessin.rs`) : fond gris clair `#EEF0F3`, cartes blanches, texte `#15171C`, texte
+secondaire `#5A5F6A`, ligne `#CFD3DA`, accent bleu `#2D6CDF`. Polices : Schibsted Grotesk (la
+police du portfolio) pour le texte, en gras et extra-gras pour les titres, et JetBrains Mono pour
+les dimensions, les durées et les petits textes techniques. Elles sont **dans le .exe** (`assets\fonts\`, licence SIL OFL) ; les symboles qui leur manquent viennent
 de Segoe UI, présente sur tout Windows. Logo : un B fait de deux tiroirs (`assets\logo.svg`).
 
 Choix assumés :
@@ -144,7 +144,7 @@ Choix assumés :
 Workbench\
   README.md
   Cargo.toml, Cargo.lock, build.rs   le projet Rust (build.rs intègre l'icône au .exe)
-  build.ps1              construction de dist\Workbench\
+  build.ps1              construction de l'appli installée (E:\04_Apps\Workbench\)
   src\
     main.rs              l'application : état, dépôt de fichiers, file de traitement, fenêtre « C'est prêt »
     panneaux.rs          l'accueil et un panneau par outil
@@ -157,5 +157,5 @@ Workbench\
     outils.rs            QR code, mots de passe, empreintes
   assets\                logo.svg, icon.ico, icon256.png, fonts\ (.ttf + LICENCES.txt)
   ancien-python\         la version 1 (Tkinter), telle qu'elle était ; plus maintenue
-  dist\Workbench\        sortie de build.ps1, régénérable, ne pas versionner
+  dist\                  ancienne sortie de build.ps1 (avant le 2026-11-25), ignorée par git
 ```

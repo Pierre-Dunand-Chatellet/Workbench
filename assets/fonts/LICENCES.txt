@@ -1,12 +1,11 @@
 Polices embarquées dans Workbench (licence SIL Open Font License, version 1.1)
 
-- Syne        : Copyright 2019 The Syne Project Authors (https://gitlab.com/bonjour-monde/fonderie/syne-typeface)
-- Geist       : Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font)
-- JetBrains Mono : Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+- Schibsted Grotesk : Copyright 2023 The Schibsted-Grotesk Project Authors (https://github.com/schibsted/schibsted-grotesk)
+- JetBrains Mono    : Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
 
 Les fichiers .ttf de ce dossier sont des instances statiques (une graisse chacune) extraites des polices variables d'origine,
 réduites au latin ; leur contenu n'est pas modifié autrement. Leurs noms de famille restent ceux des polices d'origine
-(« Syne », « Geist », « JetBrains Mono »), ce que la licence autorise puisqu'aucun Nom de Police Réservé n'est déclaré.
+(« Schibsted Grotesk », « JetBrains Mono »), ce que la licence autorise puisqu'aucun Nom de Police Réservé n'est déclaré.
 
 -----------------------------------------------------------
 SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007

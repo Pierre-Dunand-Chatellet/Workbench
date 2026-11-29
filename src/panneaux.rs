@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 
 type Puce = (&'static str, Color32, Color32, Color32);
 const PUCE_ZIP: Puce = ("ZIP", BRUN, PECHE, PECHE_LINE);
-const PUCES: [Puce; 4] = [("JPG · PNG · HEIC", MUTED, SOFT, SOFT_LINE), ("MP4 · MOV", MUTED, SOFT, SOFT_LINE), ("MP3 · WAV", MUTED, SOFT, SOFT_LINE), PUCE_ZIP];
-const PUCES_COUPER: [Puce; 2] = [("MP4 · MOV · MKV", MUTED, SOFT, SOFT_LINE), ("MP3 · WAV · FLAC", MUTED, SOFT, SOFT_LINE)];
+const PUCES: [Puce; 4] = [("JPG, PNG, HEIC", MUTED, SOFT, SOFT_LINE), ("MP4, MOV", MUTED, SOFT, SOFT_LINE), ("MP3, WAV", MUTED, SOFT, SOFT_LINE), PUCE_ZIP];
+const PUCES_COUPER: [Puce; 2] = [("MP4, MOV, MKV", MUTED, SOFT, SOFT_LINE), ("MP3, WAV, FLAC", MUTED, SOFT, SOFT_LINE)];
 
 pub fn teinte(g: Genre) -> Color32 {
     match g {
@@ -227,12 +227,12 @@ fn lignes_zip(contenu: &[archives::Entree]) -> Vec<LigneZip> {
         let date = e.date.map(|d| format!("{:02}/{:02}/{} {:02}:{:02}", d.2, d.1, d.0, d.3, d.4)).unwrap_or_default();
         let fichier = |texte: String, attenue: bool| LigneZip { texte, niveau: 0, taille: poids(e.taille), date: date.clone(), membre: e.nom.clone(), attenue, dossier: false };
         if let Some(r) = &e.refus {
-            ajouter(&mut noeuds, 0, fichier(format!("{}  · refusé : {r}", e.nom), true));
+            ajouter(&mut noeuds, 0, fichier(format!("{}, refusé : {r}", e.nom), true));
         } else if e.dossier {
             dossier(&mut noeuds, &morceaux);
         } else {
             let parent = dossier(&mut noeuds, &morceaux[..morceaux.len() - 1]);
-            let texte = if e.chiffre { format!("{dernier}  · chiffré, ignoré") } else { dernier.to_string() };
+            let texte = if e.chiffre { format!("{dernier}, chiffré, ignoré") } else { dernier.to_string() };
             ajouter(&mut noeuds, parent, fichier(texte, e.chiffre));
         }
     }
@@ -318,7 +318,7 @@ impl App {
     }
 
     fn p_accueil(&mut self, ui: &mut Ui) {
-        entete(ui, "Que voulez-vous faire ?", "Déposez un fichier ou un dossier : seuls les outils qui s'y appliquent restent allumés. Ou choisissez directement un outil.");
+        entete(ui, "Que voulez-vous faire ?", "Déposez un fichier ou un dossier : les outils qui s'y appliquent restent en couleur dans le dock. Ou choisissez directement un outil.");
         let n = self.depot.len();
         if let Some(premier) = self.depot.first() {
             let suite = if n > 1 { format!("  +{}", n - 1) } else { String::new() };
@@ -327,7 +327,7 @@ impl App {
             carte(ui, SOFT, SOFT_LINE, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(gras(texte, 14.5, TXT));
-                    ui.label(t("· cliquez sur un outil allumé", 13.0, MUTED));
+                    ui.label(t("Choisissez un outil en couleur dans le dock", 13.0, MUTED));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| effacer = bouton(ui, "Effacer", Bouton::Normal, true, false).clicked());
                 });
             });
@@ -343,42 +343,65 @@ impl App {
         ui.add_space(14.0);
 
         let n = self.depot.len();
-        let largeur = ((ui.available_width() - 24.0) / 3.0).floor();
-        let mut clic = None;
-        for rangee in OUTILS.chunks(3) {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 12.0;
-                for o in rangee {
-                    let compte = self.depot.iter().filter(|d| accepte(o.cle, d)).count();
-                    let eteint = n > 0 && compte == 0;
-                    let sous = if eteint {
-                        o.refus.to_string()
-                    } else if n > 0 && compte < n {
-                        format!("{compte}/{n} éléments")
-                    } else {
-                        o.sous.to_string()
-                    };
-                    let (rect, r) = ui.allocate_exact_size(vec2(largeur, 112.0), Sense::click());
-                    let survol = r.hovered() && !eteint;
-                    let fond = if eteint || survol { SOFT } else { CARD };
-                    ui.painter().rect(rect, 0, fond, Stroke::new(1.0, if survol { ACCENT } else if eteint { SOFT_LINE } else { LINE }), StrokeKind::Inside);
-                    let coin = rect.min + vec2(14.0, 14.0);
-                    icone_dans(ui, Rect::from_min_size(coin, vec2(36.0, 36.0)), o.glyphe, if eteint { SOFT_LINE } else { o.teinte }, if eteint { TIRET } else { o.encre });
-                    let p = ui.painter().with_clip_rect(rect.shrink(8.0));
-                    p.text(coin + vec2(2.0, 56.0), Align2::LEFT_CENTER, o.titre, police_gras(16.0), if eteint { MUTED } else { TXT });
-                    p.text(coin + vec2(2.0, 78.0), Align2::LEFT_CENTER, sous, FontId::proportional(12.0), MUTED);
-                    if r.on_hover_cursor(if eteint { egui::CursorIcon::Default } else { egui::CursorIcon::PointingHand }).clicked() {
-                        clic = Some(o.cle);
-                    }
-                }
-            });
-            ui.add_space(6.0);
+        let (cote, ecart, legende) = (72.0, 34.0, 34.0);
+        let libre = ui.available_height() - (cote + legende + 28.0) - 70.0;
+        if let Some(premier) = self.depot.first().map(|d| d.chemin.clone()).filter(|c| c.is_file()) {
+            if libre > 160.0 {
+                self.carte_apercu(ui, &premier, "", libre - 40.0);
+            }
         }
+        let largeur_dock = OUTILS.len() as f32 * (cote + ecart) - ecart + 32.0;
+        let hauteur_dock = cote + legende + 28.0;
+        let reste = ui.available_height() - hauteur_dock - 40.0;
+        if reste > 0.0 {
+            ui.add_space(reste);
+        }
+        let mut clic = None;
+        let mut survole: Option<(&str, &str)> = None;
+        ui.vertical_centered(|ui| {
+            let (cadre, _) = ui.allocate_exact_size(vec2(largeur_dock.min(ui.available_width()), hauteur_dock), Sense::hover());
+            let p = ui.painter();
+            p.rect_filled(cadre.translate(vec2(0.0, 6.0)), 26, Color32::from_black_alpha(18));
+            p.rect(cadre, 26, CARD, Stroke::new(1.0, SOFT_LINE), StrokeKind::Inside);
+            let mut x = cadre.left() + 16.0;
+            for o in OUTILS.iter() {
+                let compte = self.depot.iter().filter(|d| accepte(o.cle, d)).count();
+                let eteint = n > 0 && compte == 0;
+                let tuile = Rect::from_min_size(pos2(x, cadre.top() + 14.0), vec2(cote, cote));
+                let r = ui.interact(tuile.expand2(vec2(ecart / 2.0, legende)), ui.scope_id().with(("dock", o.titre)), Sense::click());
+                let presse = r.is_pointer_button_down_on() && !eteint;
+                let dessin_ = if presse { tuile.shrink(cote * 0.015) } else { tuile };
+                let fond = if eteint { SOFT } else if r.hovered() { o.teinte.gamma_multiply(0.86) } else { o.teinte };
+                ui.painter().rect_filled(dessin_, 18, fond);
+                picto(ui.painter(), dessin_.shrink(cote * 0.24), o.glyphe, if eteint { TIRET } else { o.encre });
+                let encre = if eteint { MUTED } else { TXT };
+                ui.painter().text(pos2(tuile.center().x, tuile.bottom() + 16.0), Align2::CENTER_CENTER, o.titre, police_gras(12.5), encre);
+                if r.hovered() {
+                    let detail = if eteint {
+                        o.refus
+                    } else if n > 0 && compte < n {
+                        "S'applique à une partie des éléments"
+                    } else {
+                        o.sous
+                    };
+                    survole = Some((o.titre, detail));
+                }
+                if r.on_hover_cursor(if eteint { egui::CursorIcon::Default } else { egui::CursorIcon::PointingHand }).clicked() {
+                    clic = Some(o.cle);
+                }
+                x += cote + ecart;
+            }
+        });
+        ui.vertical_centered(|ui| {
+            ui.add_space(10.0);
+            match survole {
+                Some((titre_, detail)) => ui.label(t(format!("{titre_} : {detail}"), 13.5, TXT2)),
+                None => ui.label(t("Vos fichiers d'origine ne sont jamais modifiés : chaque outil écrit une nouvelle copie à côté.", 13.0, MUTED)),
+            };
+        });
         if let Some(cle) = clic {
             self.ouvrir_outil(cle);
         }
-        ui.add_space(10.0);
-        note(ui, "Vos fichiers d'origine ne sont jamais modifiés : chaque outil écrit une nouvelle copie à côté.");
     }
 
     fn p_convertir(&mut self, ui: &mut Ui) {
@@ -605,7 +628,7 @@ impl App {
         }
         let mut legende = format!("{w} × {h} px");
         if change {
-            legende += &format!("   ·   pointillés : taille d'origine, {w0} × {h0}");
+            legende += &format!("  ,   pointillés : taille d'origine, {w0} × {h0}");
         }
         ui.painter().text(pos2(cadre.center().x, cadre.top() + 318.0), Align2::CENTER_CENTER, legende, FontId::monospace(12.5), MUTED);
     }
@@ -732,7 +755,7 @@ impl App {
                                             ui.add_space(100.0);
                                         }
                                     }
-                                    ui.label(mono(format!("{quoi} · {}", minutage_fin(pos)), 12.0, MUTED));
+                                    ui.label(mono(format!("{quoi}, {}", minutage_fin(pos)), 12.0, MUTED));
                                 });
                             });
                         }
@@ -810,7 +833,7 @@ impl App {
         let medias = fichiers.iter().filter(|e| convert::est_media(&e.nom) && !e.chiffre && e.refus.is_none()).count();
         let n = fichiers.len();
         self.e.zip = EtatZip {
-            resume: format!("{n} élément{} · {} · {medias} média{}", pluriel(n), poids(fichiers.iter().map(|e| e.taille).sum()), pluriel(medias)),
+            resume: format!("{n} élément{}, {}, {medias} média{}", pluriel(n), poids(fichiers.iter().map(|e| e.taille).sum()), pluriel(medias)),
             lignes: lignes_zip(&contenu),
             medias,
             dest: z.with_file_name(tige(&z)),
@@ -946,7 +969,7 @@ impl App {
                     envoyer = ui.add_enabled_ui(m > 0 && self.travail.is_none(), |ui| bouton(ui, "Envoyer vers Convertir  →", Bouton::Peche, true, true)).inner.clicked();
                 });
                 ui.add_space(4.0);
-                note(ui, &format!("Chemins piégés (..\\, lecteurs) et fichiers chiffrés ignorés · {} Go et 10 000 éléments au plus.", archives::MAX_TOTAL >> 30));
+                note(ui, &format!("Chemins piégés (..\\, lecteurs) et fichiers chiffrés ignorés, {} Go et 10 000 éléments au plus.", archives::MAX_TOTAL >> 30));
             });
         });
         if autre {
@@ -1173,7 +1196,7 @@ impl App {
         });
         ui.add_space(6.0);
         match choisi.and_then(|i| r.signaux.get(i)) {
-            Some(s) => ui.label(t(format!("{} · {}\n{}", s.gravite.nom(), s.chemin.display(), s.raison), 12.0, TXT2)),
+            Some(s) => ui.label(t(format!("{}, {}\n{}", s.gravite.nom(), s.chemin.display(), s.raison), 12.0, TXT2)),
             None => ui.label(t("Cliquez sur une ligne pour lire le détail.", 12.0, TXT2)),
         };
         ui.add_space(6.0);
@@ -1224,7 +1247,7 @@ impl App {
                             ui.painter().rect_stroke(rect, 0, Stroke::new(1.0, SOFT_LINE), StrokeKind::Outside);
                             ui.add_space(6.0);
                             let n = contenu.chars().count();
-                            ui.label(mono(format!("{n} caractère{} · {1} × {1} cases", pluriel(n), q.cote), 12.0, MUTED));
+                            ui.label(mono(format!("{n} caractère{}, {1} × {1} cases", pluriel(n), q.cote), 12.0, MUTED));
                         }
                         autre => {
                             ui.add_space(140.0);
@@ -1312,7 +1335,7 @@ impl App {
         match ecrit {
             Ok(()) => {
                 let taille = cible.metadata().map_or(0, |m| m.len());
-                self.bilan = Some(crate::Bilan { titre: "C'est prêt !".into(), detail: format!("« {} » · {}\ndans « {} »", nom(&cible), poids(taille), cible.parent().unwrap_or(&cible).display()), montrer: Some(cible), ..Default::default() });
+                self.bilan = Some(crate::Bilan { titre: "C'est prêt !".into(), detail: format!("« {} », {}\ndans « {} »", nom(&cible), poids(taille), cible.parent().unwrap_or(&cible).display()), montrer: Some(cible), ..Default::default() });
             }
             Err(err) => self.toast(format!("Enregistrement impossible : {err}")),
         }
@@ -1436,7 +1459,7 @@ impl App {
         ui.add_space(4.0);
         let mut copie = None;
         carte(ui, CARD, LINE, |ui| {
-            ui.label(mono(format!("{} · {} octets", poids(e.taille), e.taille), 11.5, MUTED));
+            ui.label(mono(format!("{}, {} octets", poids(e.taille), e.taille), 11.5, MUTED));
             for (algo, valeur) in [("SHA-256", &e.sha256), ("SHA-1", &e.sha1), ("MD5", &e.md5)] {
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
@@ -1504,8 +1527,8 @@ mod tests {
                 ("b/".into(), 0, false),
                 ("c/".into(), 1, false),
                 ("d.txt".into(), 2, false),
-                ("secret.txt  · chiffré, ignoré".into(), 1, true),
-                ("../x  · refusé : remonte hors du dossier (« .. »)".into(), 0, true),
+                ("secret.txt, chiffré, ignoré".into(), 1, true),
+                ("../x, refusé : remonte hors du dossier (« .. »)".into(), 0, true),
             ]
         );
         assert_eq!((l[1].membre.as_str(), l[2].membre.as_str(), l[3].membre.as_str()), ("b/", "b/c/", "b/c/d.txt"));
