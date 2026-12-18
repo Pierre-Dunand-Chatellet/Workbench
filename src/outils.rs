@@ -121,6 +121,10 @@ impl Recette {
     }
 }
 
+pub fn secret() -> Result<String, String> {
+    Recette { longueur: 32, minuscules: true, majuscules: true, chiffres: true, symboles: false, sans_ambigus: false }.tirer()
+}
+
 pub fn solidite(bits: f64) -> &'static str {
     match bits as u32 {
         0..=39 => "faible",

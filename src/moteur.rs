@@ -1,4 +1,4 @@
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -60,15 +60,22 @@ pub struct Sortie {
     pub expire: bool,
 }
 
-pub fn lancer(cmd: &mut Command, delai: Duration, mut sur_ligne: impl FnMut(&str)) -> Res<Sortie> {
+pub fn lancer(cmd: &mut Command, delai: Duration, sur_ligne: impl FnMut(&str)) -> Res<Sortie> {
+    lancer_avec(cmd, None, delai, sur_ligne)
+}
+
+pub fn lancer_avec(cmd: &mut Command, entree: Option<String>, delai: Duration, mut sur_ligne: impl FnMut(&str)) -> Res<Sortie> {
     stop()?;
     let mut enfant = cmd
-        .stdin(Stdio::null())
+        .stdin(if entree.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .creation_flags(SANS_FENETRE)
         .spawn()
         .map_err(|e| format!("lancement impossible de {:?} : {e}", cmd.get_program()))?;
+    if let (Some(texte), Some(mut tuyau)) = (entree, enfant.stdin.take()) {
+        std::thread::spawn(move || tuyau.write_all(texte.as_bytes()));
+    }
     let (tx, rx) = mpsc::channel::<Vec<u8>>();
     let sortie = enfant.stdout.take().unwrap();
     let lecteur = std::thread::spawn(move || {
@@ -175,6 +182,28 @@ pub fn ouvrir_dossier(p: &Path) {
     let _ = Command::new("explorer.exe").arg(p).spawn();
 }
 
+pub fn ouvrir_lien(url: &str) {
+    let _ = Command::new("explorer.exe").arg(url).spawn();
+}
+
+pub struct Tmp(pub PathBuf);
+impl Tmp {
+    pub fn nouveau() -> Res<Tmp> {
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let d = std::env::temp_dir().join(format!("workbench_{}_{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
+        std::fs::create_dir_all(&d).map_err(|e| format!("dossier temporaire impossible à créer : {e}"))?;
+        Ok(Tmp(d))
+    }
+    pub fn f(&self, nom: &str) -> PathBuf {
+        self.0.join(nom)
+    }
+}
+impl Drop for Tmp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 pub fn duree(s: f64) -> String {
     if s < 10.0 {
         format!("{s:.1} s").replace('.', ",")
@@ -182,15 +211,6 @@ pub fn duree(s: f64) -> String {
         format!("{} s", s as u64)
     } else {
         format!("{} min {:02} s", s as u64 / 60, s as u64 % 60)
-    }
-}
-
-pub fn minutage(s: f64) -> String {
-    let t = s.max(0.0).round() as u64;
-    if t >= 3600 {
-        format!("{}:{:02}:{:02}", t / 3600, t / 60 % 60, t % 60)
-    } else {
-        format!("{}:{:02}", t / 60, t % 60)
     }
 }
 
@@ -205,8 +225,6 @@ mod tests {
         assert_eq!(poids(5 * 1024 * 1024 * 1024), "5,0 Go");
         assert_eq!(duree(3.24), "3,2 s");
         assert_eq!(duree(125.0), "2 min 05 s");
-        assert_eq!(minutage(65.2), "1:05");
-        assert_eq!(minutage(3723.0), "1:02:03");
     }
 
     #[test]
