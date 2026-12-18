@@ -1,6 +1,6 @@
 [package]
 name = "workbench"
-version = "2.0.0"
+version = "3.0.0"
 edition = "2021"
 
 [[bin]]
@@ -20,6 +20,8 @@ sha2 = "0.11"
 sha1 = "0.11"
 md-5 = "0.11"
 getrandom = "0.4"
+libloading = "0.9"
+windows = { version = "0.62", features = ["Foundation", "Foundation_Collections", "Globalization", "Graphics_Imaging", "Media_Ocr", "Storage_Streams", "UI_ViewManagement"] }
 
 [build-dependencies]
 winresource = "0.1"

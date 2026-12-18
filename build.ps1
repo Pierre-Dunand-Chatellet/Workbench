@@ -45,6 +45,35 @@ if ($LASTEXITCODE -eq 0 -and $ort) {
     throw "onnxruntime.dll introuvable : pip install onnxruntime, ou posez la DLL dans $dist"
 }
 
+$cache = "$env:CARGO_TARGET_DIR\moteurs"
+$pdf = "$dist\pdf"
+$moteurs = @(
+    @{ nom = "pdfium-8206.tgz"; url = "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/8206/pdfium-win-x64.tgz"; empreinte = "6b24b1d1247e2471ef90042546ec8500bffc3d6948b03c367bc148e87dd45489" },
+    @{ nom = "qpdf-12.4.3.zip"; url = "https://github.com/qpdf/qpdf/releases/download/v12.4.3/qpdf-12.4.3-msvc64.zip"; empreinte = "ca71e0cf021ba87613d791ac4c5ce735c10b6e21aee3ed1dae40a87f48cb7e30" }
+)
+New-Item -ItemType Directory $cache, "$pdf\licences" -Force | Out-Null
+foreach ($m in $moteurs) {
+    $archive = "$cache\$($m.nom)"
+    if (-not (Test-Path $archive)) {
+        Write-Host "téléchargement de $($m.nom)"
+        curl.exe -fL --retry 2 -o "$archive.partiel" $m.url
+        if ($LASTEXITCODE -ne 0) { throw "téléchargement impossible : $($m.url)" }
+        Move-Item "$archive.partiel" $archive -Force
+    }
+    if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $m.empreinte) { Remove-Item $archive; throw "$($m.nom) : empreinte inattendue, fichier supprimé" }
+    $contenu = "$cache\$($m.nom).contenu"
+    New-Item -ItemType Directory $contenu -Force | Out-Null
+    & "$env:SystemRoot\System32\tar.exe" -xf $archive -C $contenu
+    if ($LASTEXITCODE -ne 0) { throw "archive illisible : $archive" }
+}
+$pdfium = "$cache\pdfium-8206.tgz.contenu"
+$qpdf = "$cache\qpdf-12.4.3.zip.contenu\qpdf-12.4.3-msvc64\bin"
+Copy-Item "$pdfium\bin\pdfium.dll", "$qpdf\qpdf.exe", "$qpdf\*.dll" $pdf -Force
+Copy-Item "$pdfium\LICENSE" "$pdf\licences\pdfium.txt" -Force
+Copy-Item "$pdfium\licenses\*" "$pdf\licences" -Recurse -Force
+Copy-Item "assets\qpdf-LICENCE.txt" "$pdf\licences\qpdf.txt" -Force
+Write-Host "PDFium 8206 et qpdf 12.4.3 embarqués"
+
 Copy-Item "assets\fonts\LICENCES.txt" "$dist\polices-LICENCES.txt" -Force
 
 foreach ($vieux in "_internal", "fonts") {
