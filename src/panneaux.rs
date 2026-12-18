@@ -4,23 +4,11 @@ use crate::fond::{self, Fond};
 use crate::moteur::{self, libre, nom, pluriel, poids, tige};
 use crate::outils::{self, Recette};
 use crate::securite::{self, Defender, Gravite};
-use crate::{accepte, archives, App, Modele, Outil, Produit, Tache, OUTILS};
+use crate::catalogue::{self, Depose, Outil, BOUCLIER, CARTON, DIESE};
+use crate::{archives, App, Modele, Produit, Tache};
 use eframe::egui::{self, pos2, vec2, Align, Align2, Color32, FontId, Layout, Rect, Sense, Stroke, StrokeKind, TextureHandle, Ui};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-
-type Puce = (&'static str, Color32, Color32, Color32);
-const PUCE_ZIP: Puce = ("ZIP", BRUN, PECHE, PECHE_LINE);
-const PUCES: [Puce; 4] = [("JPG, PNG, HEIC", MUTED, SOFT, SOFT_LINE), ("MP4, MOV", MUTED, SOFT, SOFT_LINE), ("MP3, WAV", MUTED, SOFT, SOFT_LINE), PUCE_ZIP];
-const PUCES_COUPER: [Puce; 2] = [("MP4, MOV, MKV", MUTED, SOFT, SOFT_LINE), ("MP3, WAV, FLAC", MUTED, SOFT, SOFT_LINE)];
-
-pub fn teinte(g: Genre) -> Color32 {
-    match g {
-        Genre::Image => ACCENT_PALE,
-        Genre::Video => VERT_PALE,
-        Genre::Son => AMBRE_PALE,
-    }
-}
 
 #[derive(Default)]
 pub struct Etats {
@@ -119,25 +107,25 @@ pub struct EtatEmp {
     attendue: String,
 }
 
-fn entete(ui: &mut Ui, titre_: &str, sous: &str) {
+pub fn entete(ui: &mut Ui, titre_: &str, sous: &str) {
     ui.label(titre(titre_, 26.0));
     ui.add_space(2.0);
     ui.label(t(sous, 14.5, MUTED));
     ui.add_space(14.0);
 }
 
-fn colonne(ui: &mut Ui, largeur: f32, contenu: impl FnOnce(&mut Ui)) {
+pub fn colonne(ui: &mut Ui, largeur: f32, contenu: impl FnOnce(&mut Ui)) {
     ui.allocate_ui_with_layout(vec2(largeur, 0.0), Layout::top_down(Align::Min), |ui| {
         ui.set_width(largeur);
         contenu(ui);
     });
 }
-fn gauche(ui: &Ui) -> f32 {
+pub fn gauche(ui: &Ui) -> f32 {
     (ui.available_width() - REGLAGES - 20.0).max(240.0)
 }
 
-fn note(ui: &mut Ui, texte: &str) {
-    ui.label(t(texte, 11.5, MUTED));
+pub fn note(ui: &mut Ui, texte: &str) {
+    ui.label(t(texte, 12.5, MUTED));
 }
 
 fn lire_px(texte: &str) -> Option<u32> {
@@ -151,7 +139,7 @@ fn minutage_fin(s: f32) -> String {
 }
 
 fn bascule(ui: &mut Ui, texte: &str, choisi: bool) -> bool {
-    let b = egui::Button::new(t(texte, 13.0, if choisi { BLANC } else { TXT2 })).fill(if choisi { ACCENT } else { SOFT }).stroke(Stroke::new(1.0, if choisi { ACCENT } else { SOFT_LINE })).corner_radius(0);
+    let b = egui::Button::new(t(texte, 13.0, if choisi { BLANC } else { TXT })).fill(if choisi { NUIT } else { CARD }).stroke(Stroke::new(1.0, if choisi { NUIT } else { LINE })).corner_radius(8);
     ui.scope(|ui| {
         ui.spacing_mut().button_padding = vec2(14.0, 6.0);
         ui.add(b).on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
@@ -164,7 +152,7 @@ fn tete_tableau(ui: &mut Ui, colonnes: &[(&str, Option<f32>)]) -> Vec<Rect> {
     ui.painter().rect_filled(rect, 0, SOFT);
     let cellules = cellules(rect, colonnes);
     for ((titre_, _), c) in colonnes.iter().zip(&cellules) {
-        ui.painter().text(c.left_center(), Align2::LEFT_CENTER, titre_, police_gras(11.5), MUTED);
+        ui.painter().text(c.left_center(), Align2::LEFT_CENTER, titre_, police_gras(12.5), MUTED);
     }
     cellules
 }
@@ -253,7 +241,8 @@ fn lignes_zip(contenu: &[archives::Entree]) -> Vec<LigneZip> {
 impl App {
     pub fn panneau(&mut self, ui: &mut Ui) {
         match self.outil {
-            Outil::Accueil => self.p_accueil(ui),
+            Outil::Accueil | Outil::Pdf(_) => {}
+            Outil::PageWeb => self.p_page_web(ui),
             Outil::Convertir => self.p_convertir(ui),
             Outil::Fond => self.p_fond(ui),
             Outil::Taille => self.p_taille(ui),
@@ -271,7 +260,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.label(gras(format!("{n} {mot}{} en attente", pluriel(n)), 14.5, TXT2));
             if n > 1 && !precision.is_empty() {
-                ui.label(t(format!("· {precision}"), 12.0, MUTED));
+                ui.label(t(format!("· {precision}"), 12.5, MUTED));
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 vider = bouton(ui, "Tout effacer", Bouton::Normal, true, false).clicked();
@@ -281,17 +270,18 @@ impl App {
         ui.add_space(8.0);
         if ajouter {
             let choisis = self.choisir_medias();
-            self.ajouter(choisis, None);
+            self.deposer(choisis);
         }
         if vider {
             self.vider();
         }
     }
 
-    fn depot_medias(&mut self, ui: &mut Ui, puces: &[Puce]) {
-        if zone_depot(ui, "Glissez vos fichiers ici", "ou cliquez pour les choisir sur votre ordinateur", puces) {
+    fn depot_medias(&mut self, ui: &mut Ui, formats: &str) {
+        let quoi = catalogue::definition(self.outil).map_or("un fichier", |o| o.refus);
+        if zone_depot(ui, &format!("Posez {quoi}"), formats, "Choisir des fichiers") {
             let choisis = self.choisir_medias();
-            self.ajouter(choisis, None);
+            self.deposer(choisis);
         }
     }
 
@@ -305,7 +295,7 @@ impl App {
                     let (rect, _) = ui.allocate_exact_size(caler(tex.size_vec2(), vec2(ui.available_width(), hauteur)), Sense::hover());
                     image_sur_damier(ui, &damier, &tex, rect);
                     if !legende.is_empty() {
-                        ui.label(t(legende, 12.0, MUTED));
+                        ui.label(t(legende, 12.5, MUTED));
                     }
                 }
                 None => {
@@ -317,97 +307,10 @@ impl App {
         });
     }
 
-    fn p_accueil(&mut self, ui: &mut Ui) {
-        entete(ui, "Que voulez-vous faire ?", "Déposez un fichier ou un dossier : les outils qui s'y appliquent restent en couleur dans le dock. Ou choisissez directement un outil.");
-        let n = self.depot.len();
-        if let Some(premier) = self.depot.first() {
-            let suite = if n > 1 { format!("  +{}", n - 1) } else { String::new() };
-            let texte = format!("Déposé : {}{suite}", nom(&premier.chemin));
-            let mut effacer = false;
-            carte(ui, SOFT, SOFT_LINE, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(gras(texte, 14.5, TXT));
-                    ui.label(t("Choisissez un outil en couleur dans le dock", 13.0, MUTED));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| effacer = bouton(ui, "Effacer", Bouton::Normal, true, false).clicked());
-                });
-            });
-            if effacer {
-                self.depot.clear();
-            }
-        } else if zone_depot(ui, "Glissez un fichier ou un dossier ici", "ou cliquez pour choisir des fichiers", &PUCES) {
-            let choisis = self.choisir_medias();
-            if !choisis.is_empty() {
-                self.deposer_accueil(choisis);
-            }
-        }
-        ui.add_space(14.0);
-
-        let n = self.depot.len();
-        let (cote, ecart, legende) = (72.0, 34.0, 34.0);
-        let libre = ui.available_height() - (cote + legende + 28.0) - 70.0;
-        if let Some(premier) = self.depot.first().map(|d| d.chemin.clone()).filter(|c| c.is_file()) {
-            if libre > 160.0 {
-                self.carte_apercu(ui, &premier, "", libre - 40.0);
-            }
-        }
-        let largeur_dock = OUTILS.len() as f32 * (cote + ecart) - ecart + 32.0;
-        let hauteur_dock = cote + legende + 28.0;
-        let reste = ui.available_height() - hauteur_dock - 40.0;
-        if reste > 0.0 {
-            ui.add_space(reste);
-        }
-        let mut clic = None;
-        let mut survole: Option<(&str, &str)> = None;
-        ui.vertical_centered(|ui| {
-            let (cadre, _) = ui.allocate_exact_size(vec2(largeur_dock.min(ui.available_width()), hauteur_dock), Sense::hover());
-            let p = ui.painter();
-            p.rect_filled(cadre.translate(vec2(0.0, 6.0)), 26, Color32::from_black_alpha(18));
-            p.rect(cadre, 26, CARD, Stroke::new(1.0, SOFT_LINE), StrokeKind::Inside);
-            let mut x = cadre.left() + 16.0;
-            for o in OUTILS.iter() {
-                let compte = self.depot.iter().filter(|d| accepte(o.cle, d)).count();
-                let eteint = n > 0 && compte == 0;
-                let tuile = Rect::from_min_size(pos2(x, cadre.top() + 14.0), vec2(cote, cote));
-                let r = ui.interact(tuile.expand2(vec2(ecart / 2.0, legende)), ui.scope_id().with(("dock", o.titre)), Sense::click());
-                let presse = r.is_pointer_button_down_on() && !eteint;
-                let dessin_ = if presse { tuile.shrink(cote * 0.015) } else { tuile };
-                let fond = if eteint { SOFT } else if r.hovered() { o.teinte.gamma_multiply(0.86) } else { o.teinte };
-                ui.painter().rect_filled(dessin_, 18, fond);
-                picto(ui.painter(), dessin_.shrink(cote * 0.24), o.glyphe, if eteint { TIRET } else { o.encre });
-                let encre = if eteint { MUTED } else { TXT };
-                ui.painter().text(pos2(tuile.center().x, tuile.bottom() + 16.0), Align2::CENTER_CENTER, o.titre, police_gras(12.5), encre);
-                if r.hovered() {
-                    let detail = if eteint {
-                        o.refus
-                    } else if n > 0 && compte < n {
-                        "S'applique à une partie des éléments"
-                    } else {
-                        o.sous
-                    };
-                    survole = Some((o.titre, detail));
-                }
-                if r.on_hover_cursor(if eteint { egui::CursorIcon::Default } else { egui::CursorIcon::PointingHand }).clicked() {
-                    clic = Some(o.cle);
-                }
-                x += cote + ecart;
-            }
-        });
-        ui.vertical_centered(|ui| {
-            ui.add_space(10.0);
-            match survole {
-                Some((titre_, detail)) => ui.label(t(format!("{titre_} : {detail}"), 13.5, TXT2)),
-                None => ui.label(t("Vos fichiers d'origine ne sont jamais modifiés : chaque outil écrit une nouvelle copie à côté.", 13.0, MUTED)),
-            };
-        });
-        if let Some(cle) = clic {
-            self.ouvrir_outil(cle);
-        }
-    }
-
     fn p_convertir(&mut self, ui: &mut Ui) {
         entete(ui, "Convertir un fichier", "Déposez une image, une vidéo ou un son. On s'occupe du reste.");
         if self.fichiers.is_empty() {
-            return self.depot_medias(ui, &PUCES);
+            return self.depot_medias(ui, "JPG, PNG, WebP, HEIC, GIF, MP4, MOV, MKV, MP3, WAV, FLAC… Un zip de photos marche aussi.");
         }
         self.barre_fichiers(ui, "fichier", self.fichiers.len(), "");
         let mut retirer = None;
@@ -415,12 +318,11 @@ impl App {
             egui::Frame::new().fill(SOFT).stroke(Stroke::new(1.0, SOFT_LINE)).inner_margin(egui::Margin::symmetric(12, 9)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
-                    let (pastille, _) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::hover());
-                    ui.painter().rect_filled(pastille, 0, teinte(f.genre));
+                    icone(ui, Depose::nouveau(f.chemin.clone()).icone(), MUTED, 24.0);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
                         ui.label(gras(nom(&f.chemin), 14.5, TXT));
-                        ui.label(t(poids(f.taille), 12.0, MUTED));
+                        ui.label(t(poids(f.taille), 12.5, MUTED));
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui.add(egui::Button::new(t("✕", 13.0, MUTED)).frame(false)).on_hover_text("Retirer de la liste").clicked() {
@@ -429,10 +331,10 @@ impl App {
                         ui.add_space(6.0);
                         match f.cibles.get(f.cible).copied() {
                             None if f.info.is_none() => {
-                                ui.label(t("lecture…", 12.0, MUTED));
+                                ui.label(t("lecture…", 12.5, MUTED));
                             }
                             None => {
-                                ui.label(t("aucun format possible", 12.0, MUTED));
+                                ui.label(t("aucun format possible", 12.5, MUTED));
                             }
                             Some(choisie) => {
                                 egui::ComboBox::from_id_salt(("cible", i)).width(86.0).selected_text(choisie).show_ui(ui, |ui| {
@@ -440,7 +342,7 @@ impl App {
                                         ui.selectable_value(&mut f.cible, k, *c);
                                     }
                                 });
-                                ui.label(t("Transformer en", 12.0, MUTED));
+                                ui.label(t("Transformer en", 12.5, MUTED));
                             }
                         }
                     });
@@ -463,7 +365,7 @@ impl App {
         });
         ui.add_space(14.0);
         let pret = self.travail.is_none() && self.fichiers.iter().any(|f| f.cibles.get(f.cible).is_some());
-        if ui.add_enabled_ui(pret, |ui| bouton(ui, "Convertir maintenant  →", Bouton::Primaire, false, false)).inner.clicked() {
+        if ui.add_enabled_ui(pret, |ui| bouton(ui, "Convertir maintenant", Bouton::Primaire, false, false)).inner.clicked() {
             let q = self.qualite;
             let mut taches: Vec<Tache> = Vec::new();
             let mut sources = Vec::new();
@@ -481,7 +383,7 @@ impl App {
     fn p_taille(&mut self, ui: &mut Ui) {
         entete(ui, "Redimensionner", "Déplacez le curseur pour agrandir ou réduire. Les proportions restent justes.");
         if self.fichiers.is_empty() {
-            return self.depot_medias(ui, &PUCES);
+            return self.depot_medias(ui, "JPG, PNG, WebP, HEIC, GIF, MP4, MOV, MKV… Un zip de photos marche aussi.");
         }
         let lot: Vec<usize> = (0..self.fichiers.len()).filter(|i| self.fichiers[*i].genre != Genre::Son).collect();
         self.barre_fichiers(ui, "fichier", lot.len(), "aperçu du premier, l'action s'applique à tous");
@@ -649,7 +551,7 @@ impl App {
     fn p_fond(&mut self, ui: &mut Ui) {
         entete(ui, "Enlever le fond", "Le sujet est gardé, le fond disparaît. Vous comparez avant et après une fois l'image prête.");
         if self.fichiers.is_empty() {
-            return self.depot_medias(ui, &PUCES[..1]);
+            return self.depot_medias(ui, "JPG, PNG, WebP ou HEIC.");
         }
         let lot: Vec<PathBuf> = self.fichiers.iter().filter(|f| f.genre == Genre::Image).map(|f| f.chemin.clone()).collect();
         self.barre_fichiers(ui, "image", lot.len(), "aperçu de la première, l'action s'applique à toutes");
@@ -680,7 +582,7 @@ impl App {
                 ui.add_space(4.0);
                 if !fond::modele_pret() {
                     carte(ui, ACCENT_PALE, ACCENT_PALE, |ui| {
-                        ui.label(t(format!("Premier détourage : téléchargement automatique du modèle ({} Mo). Une seule fois, puis c'est instantané.", fond::TAILLE_MODELE), 12.0, ACCENT_DARK));
+                        ui.label(t(format!("Premier détourage : téléchargement automatique du modèle ({} Mo). Une seule fois, puis c'est instantané.", fond::TAILLE_MODELE), 12.5, ACCENT_DARK));
                     });
                     ui.add_space(4.0);
                 }
@@ -689,10 +591,10 @@ impl App {
                     match &self.modele {
                         Modele::Chargement => note(ui, "Préparation du détourage…"),
                         Modele::Pret => {
-                            ui.label(t("Prêt à détourer : quelques secondes par image, rien n'est envoyé sur internet.", 11.5, VERT));
+                            ui.label(t("Prêt à détourer : quelques secondes par image, rien n'est envoyé sur internet.", 12.5, VERT));
                         }
                         Modele::Echec(e) => {
-                            ui.label(t(e, 11.5, ROUGE));
+                            ui.label(t(e, 12.5, ROUGE));
                         }
                         Modele::Inconnu => {}
                     }
@@ -718,7 +620,7 @@ impl App {
     fn p_couper(&mut self, ui: &mut Ui) {
         entete(ui, "Couper", "Gardez seulement un passage d'une vidéo ou d'un son. L'original n'est pas touché.");
         if self.fichiers.is_empty() {
-            return self.depot_medias(ui, &PUCES_COUPER);
+            return self.depot_medias(ui, "MP4, MOV, MKV, WebM, MP3, WAV, FLAC…");
         }
         let lot: Vec<usize> = (0..self.fichiers.len()).filter(|i| self.fichiers[*i].genre != Genre::Image && moteur::ext(&self.fichiers[*i].chemin) != "gif").collect();
         self.barre_fichiers(ui, "fichier", lot.len(), "seul le premier est coupé");
@@ -775,8 +677,8 @@ impl App {
                 let x = |s: f32| frise.left() + frise.width() * (s / duree).clamp(0.0, 1.0);
                 ui.painter().rect_filled(Rect::from_min_max(pos2(x(self.e.couper.debut), frise.top()), pos2(x(self.e.couper.fin), frise.bottom())), 0, ACCENT);
                 ui.horizontal(|ui| {
-                    ui.label(mono("0:00", 11.5, MUTED));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(mono(minutage_fin(duree), 11.5, MUTED)));
+                    ui.label(mono("0:00", 12.0, MUTED));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(mono(minutage_fin(duree), 12.5, MUTED)));
                 });
             });
             ui.add_space(12.0);
@@ -856,13 +758,15 @@ impl App {
             1 => nom(&premier),
             _ => "Archive".into(),
         };
-        self.e.zip = EtatZip { cree: premier.with_file_name(format!("{nom_zip}.zip")), a_archiver: chemins, ..Default::default() };
+        let deja = self.e.zip.a_archiver.first() == Some(&premier);
+        let cree = if deja { self.e.zip.cree.clone() } else { premier.with_file_name(format!("{nom_zip}.zip")) };
+        self.e.zip = EtatZip { cree, a_archiver: chemins, ..Default::default() };
         self.aller(Outil::Archives);
     }
 
     fn choisir_zip(&mut self) {
         if let Some(z) = rfd::FileDialog::new().set_title("Choisir une archive zip").add_filter("Archives zip", &["zip"]).add_filter("Tous les fichiers", &["*"]).pick_file() {
-            self.ouvrir_archive(z);
+            self.deposer(vec![z]);
         }
     }
 
@@ -872,7 +776,7 @@ impl App {
             return self.p_creer_zip(ui);
         }
         let Some(z) = self.e.zip.ouvert.clone() else {
-            if zone_depot(ui, "Glissez un .zip à extraire, ou des fichiers à archiver", "ou cliquez pour choisir un zip", &[PUCE_ZIP]) {
+            if zone_depot(ui, "Posez un zip à extraire", "Ou des fichiers et des dossiers à ranger dans un nouveau zip.", "Choisir un zip") {
                 self.choisir_zip();
             }
             ui.add_space(10.0);
@@ -886,7 +790,7 @@ impl App {
                 }
             });
             if let Some(c) = choisis {
-                self.recevoir_archives(c);
+                self.deposer(c);
             }
             return;
         };
@@ -897,10 +801,10 @@ impl App {
                 let e = &mut self.e.zip;
                 carte(ui, CARD, SOFT_LINE, |ui| {
                     ui.horizontal(|ui| {
-                        icone(ui, "▤", PECHE, BRUN, 46.0);
+                        icone(ui, CARTON, TXT2, 34.0);
                         ui.vertical(|ui| {
                             ui.label(gras(nom(&z), 16.0, TXT));
-                            ui.label(mono(&e.resume, 11.5, MUTED));
+                            ui.label(mono(&e.resume, 12.0, MUTED));
                         });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| autre = bouton(ui, "Ouvrir un autre zip", Bouton::Normal, true, false).clicked());
                     });
@@ -924,8 +828,8 @@ impl App {
                             let retrait = Rect::from_min_max(c[0].min + vec2(l.niveau as f32 * 18.0, 0.0), c[0].max);
                             let encre = if l.attenue { MUTED } else { TXT };
                             cellule(ui, retrait, &l.texte, if l.dossier { police_gras(13.0) } else { FontId::proportional(13.0) }, encre, false);
-                            cellule(ui, c[1], &l.taille, FontId::monospace(11.5), MUTED, true);
-                            cellule(ui, c[2], &l.date, FontId::monospace(11.5), MUTED, true);
+                            cellule(ui, c[1], &l.taille, FontId::monospace(12.0), MUTED, true);
+                            cellule(ui, c[2], &l.date, FontId::monospace(12.0), MUTED, true);
                             if r.clicked() && !l.attenue && !e.selection.remove(&i) {
                                 e.selection.insert(i);
                             }
@@ -966,7 +870,7 @@ impl App {
                     ui.label(gras(if m > 0 { format!("{m} média{} dans ce zip", pluriel(m)) } else { "Aucun média dans ce zip".into() }, 14.5, TXT));
                     note(ui, if m > 0 { "Images, vidéos et sons extraits puis ouverts dans Convertir. Les résultats iront à côté du zip." } else { "Pas d'image, de vidéo ni de son à envoyer vers un outil." });
                     ui.add_space(2.0);
-                    envoyer = ui.add_enabled_ui(m > 0 && self.travail.is_none(), |ui| bouton(ui, "Envoyer vers Convertir  →", Bouton::Peche, true, true)).inner.clicked();
+                    envoyer = ui.add_enabled_ui(m > 0 && self.travail.is_none(), |ui| bouton(ui, "Envoyer vers Convertir", Bouton::Normal, true, true)).inner.clicked();
                 });
                 ui.add_space(4.0);
                 note(ui, &format!("Chemins piégés (..\\, lecteurs) et fichiers chiffrés ignorés, {} Go et 10 000 éléments au plus.", archives::MAX_TOTAL >> 30));
@@ -997,10 +901,10 @@ impl App {
                 let lot = &self.e.zip.a_archiver;
                 carte(ui, CARD, SOFT_LINE, |ui| {
                     ui.horizontal(|ui| {
-                        icone(ui, "▤", PECHE, BRUN, 46.0);
+                        icone(ui, CARTON, TXT2, 34.0);
                         ui.vertical(|ui| {
                             ui.label(gras("Nouvelle archive", 16.0, TXT));
-                            ui.label(mono(format!("{} élément{} à mettre dans le zip", lot.len(), pluriel(lot.len())), 11.5, MUTED));
+                            ui.label(mono(format!("{} élément{} à mettre dans le zip", lot.len(), pluriel(lot.len())), 12.0, MUTED));
                         });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             abandonner = bouton(ui, "Tout effacer", Bouton::Normal, true, false).clicked();
@@ -1020,7 +924,7 @@ impl App {
                             let cel = cellules(rect, &colonnes);
                             let dossier = c.is_dir();
                             cellule(ui, cel[0], &format!("{}{}", nom(c), if dossier { "\\" } else { "" }), if dossier { police_gras(13.0) } else { FontId::proportional(13.0) }, TXT, false);
-                            cellule(ui, cel[1], &if dossier { "dossier".into() } else { poids(c.metadata().map_or(0, |m| m.len())) }, FontId::monospace(11.5), MUTED, true);
+                            cellule(ui, cel[1], &if dossier { "dossier".into() } else { poids(c.metadata().map_or(0, |m| m.len())) }, FontId::monospace(12.0), MUTED, true);
                         }
                     });
                 });
@@ -1044,13 +948,12 @@ impl App {
                 self.progression(ui);
             });
         });
-        if abandonner && !self.occupe() {
-            self.e.zip = EtatZip::default();
+        if abandonner {
+            self.vider();
         }
         if ajouter {
             let plus = rfd::FileDialog::new().set_title("Ajouter des fichiers").pick_files().unwrap_or_default();
-            let e = &mut self.e.zip;
-            e.a_archiver.extend(plus.into_iter().filter(|p| !e.a_archiver.contains(p)).collect::<Vec<_>>());
+            self.deposer(plus);
         }
         if creer {
             let (lot, dest) = (self.e.zip.a_archiver.clone(), self.e.zip.cree.clone());
@@ -1078,7 +981,7 @@ impl App {
                     carte(ui, SOFT, SOFT_LINE, |ui| {
                         ui.vertical_centered(|ui| {
                             ui.add_space(24.0);
-                            icone(ui, "⛨", ROUGE_PALE, ROUGE, 56.0);
+                            icone(ui, BOUCLIER, TXT2, 44.0);
                             ui.add_space(4.0);
                             ui.label(gras("Aucune analyse pour l'instant", 17.0, TXT));
                             ui.label(t("Choisissez un dossier à droite, ou glissez-le sur la fenêtre, puis lancez l'analyse.", 13.0, MUTED));
@@ -1100,7 +1003,7 @@ impl App {
                     note(ui, "ou glissez un dossier sur la fenêtre.");
                 });
                 ui.add_space(4.0);
-                analyser = ui.add_enabled_ui(self.travail.is_none(), |ui| bouton(ui, "⛨  Lancer l'analyse", Bouton::Primaire, false, true)).inner.clicked();
+                analyser = ui.add_enabled_ui(self.travail.is_none(), |ui| bouton(ui, "Lancer l'analyse", Bouton::Primaire, false, true)).inner.clicked();
                 self.progression(ui);
                 ui.add_space(4.0);
                 carte(ui, SOFT, SOFT_LINE, |ui| {
@@ -1109,19 +1012,19 @@ impl App {
                         let (fond_, encre) = couleurs_gravite(g);
                         ui.horizontal(|ui| {
                             egui::Frame::new().fill(fond_).inner_margin(egui::Margin::symmetric(7, 1)).show(ui, |ui| ui.label(gras(g.nom(), 12.0, encre)));
-                            ui.label(t(texte, 12.0, TXT2));
+                            ui.label(t(texte, 12.5, TXT2));
                         });
                     }
                 });
                 ui.add_space(4.0);
                 carte(ui, ROUGE_PALE, ROUGE_PALE, |ui| {
-                    ui.label(t("Les signaux locaux sont des indices, pas un verdict : ils ne remplacent pas un antivirus. Rien n'est supprimé ni déplacé.", 12.0, ROUGE_TXT));
+                    ui.label(t("Les signaux locaux sont des indices, pas un verdict : ils ne remplacent pas un antivirus. Rien n'est supprimé ni déplacé.", 12.5, ROUGE));
                 });
             });
         });
         if choisir {
             if let Some(d) = rfd::FileDialog::new().set_title("Quel dossier analyser ?").pick_folder() {
-                self.choisir_dossier_scan(d);
+                self.deposer(vec![d]);
             }
         }
         if analyser {
@@ -1153,7 +1056,7 @@ impl App {
                 ui.painter().text(rond.center(), Align2::CENTER_CENTER, glyphe, police_gras(18.0), encre);
                 ui.vertical(|ui| {
                     ui.label(gras(r.message_defender(), 16.0, TXT));
-                    ui.label(mono(r.resume(), 11.5, MUTED));
+                    ui.label(mono(r.resume(), 12.0, MUTED));
                     if r.defender == Defender::Indisponible && !r.detail.is_empty() {
                         note(ui, &format!("({})", r.detail.chars().take(90).collect::<String>()));
                     }
@@ -1196,13 +1099,13 @@ impl App {
         });
         ui.add_space(6.0);
         match choisi.and_then(|i| r.signaux.get(i)) {
-            Some(s) => ui.label(t(format!("{}, {}\n{}", s.gravite.nom(), s.chemin.display(), s.raison), 12.0, TXT2)),
-            None => ui.label(t("Cliquez sur une ligne pour lire le détail.", 12.0, TXT2)),
+            Some(s) => ui.label(t(format!("{}, {}\n{}", s.gravite.nom(), s.chemin.display(), s.raison), 12.5, TXT2)),
+            None => ui.label(t("Cliquez sur une ligne pour lire le détail.", 12.5, TXT2)),
         };
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             ouvrir |= bouton(ui, "Ouvrir l'emplacement", Bouton::Normal, true, false).clicked();
-            ui.label(t("Rien n'est supprimé ni déplacé : vous décidez.", 12.0, MUTED));
+            ui.label(t("Rien n'est supprimé ni déplacé : vous décidez.", 12.5, MUTED));
         });
         let cible = choisi.and_then(|i| r.signaux.get(i)).map(|s| s.chemin.clone());
         self.e.scan.choisi = choisi;
@@ -1429,11 +1332,11 @@ impl App {
         entete(ui, "Empreintes", "L'empreinte d'un fichier change si un seul octet change : comparez-la à celle du site pour savoir si le téléchargement est le bon.");
         let choisir = |app: &mut App| {
             if let Some(p) = rfd::FileDialog::new().set_title("De quel fichier calculer l'empreinte ?").pick_file() {
-                app.choisir_empreinte(p);
+                app.deposer(vec![p]);
             }
         };
         let Some(fichier) = self.e.emp.fichier.clone() else {
-            if zone_depot(ui, "Glissez un fichier ici", "ou cliquez pour le choisir", &[("N'IMPORTE QUEL FICHIER", MUTED, SOFT, SOFT_LINE)]) {
+            if zone_depot(ui, "Posez un fichier", "N'importe lequel : un programme téléchargé, une image disque, une archive…", "Choisir un fichier") {
                 choisir(self);
             }
             return;
@@ -1442,11 +1345,11 @@ impl App {
         egui::Frame::new().fill(SOFT).stroke(Stroke::new(1.0, SOFT_LINE)).inner_margin(egui::Margin::symmetric(12, 9)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                icone(ui, "#", ARDOISE_PALE, ARDOISE, 30.0);
+                icone(ui, DIESE, MUTED, 24.0);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 1.0;
                     ui.label(gras(nom(&fichier), 14.5, TXT));
-                    ui.label(t(fichier.parent().unwrap_or(&fichier).display().to_string(), 12.0, MUTED));
+                    ui.label(t(fichier.parent().unwrap_or(&fichier).display().to_string(), 12.5, MUTED));
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| autre = bouton(ui, "Autre fichier", Bouton::Normal, true, false).clicked());
             });
@@ -1459,7 +1362,7 @@ impl App {
         ui.add_space(4.0);
         let mut copie = None;
         carte(ui, CARD, LINE, |ui| {
-            ui.label(mono(format!("{}, {} octets", poids(e.taille), e.taille), 11.5, MUTED));
+            ui.label(mono(format!("{}, {} octets", poids(e.taille), e.taille), 12.0, MUTED));
             for (algo, valeur) in [("SHA-256", &e.sha256), ("SHA-1", &e.sha1), ("MD5", &e.md5)] {
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
@@ -1477,13 +1380,13 @@ impl App {
         }
         ui.add_space(10.0);
         ui.label(gras("Vérifier", 14.5, TXT));
-        ui.add(egui::TextEdit::singleline(&mut self.e.emp.attendue).desired_width(f32::INFINITY).font(FontId::monospace(13.0)).hint_text("Collez ici l'empreinte donnée par le site"));
+        ui.add(egui::TextEdit::singleline(&mut self.e.emp.attendue).margin(vec2(10.0, 7.0)).desired_width(f32::INFINITY).font(FontId::monospace(13.0)).hint_text("Collez ici l'empreinte donnée par le site"));
         let attendue = self.e.emp.attendue.trim();
         if !attendue.is_empty() {
             ui.add_space(4.0);
             match e.compare(attendue) {
                 Some(algo) => carte(ui, VERT_PALE, VERT_PALE, |ui| ui.label(gras(format!("✓  Identique ({algo}) : ce fichier est bien celui annoncé."), 13.5, VERT))),
-                None => carte(ui, ROUGE_PALE, ROUGE_PALE, |ui| ui.label(gras("✕  Différente : ce n'est pas le fichier annoncé, ou il a été abîmé pendant le téléchargement.", 13.5, ROUGE_TXT))),
+                None => carte(ui, ROUGE_PALE, ROUGE_PALE, |ui| ui.label(gras("✕  Différente : ce n'est pas le fichier annoncé, ou il a été abîmé pendant le téléchargement.", 13.5, ROUGE))),
             };
         }
         ui.add_space(8.0);

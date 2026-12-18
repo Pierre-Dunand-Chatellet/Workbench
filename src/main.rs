@@ -1,13 +1,22 @@
 #![windows_subsystem = "windows"]
 mod archives;
+mod atelier;
+mod bureau;
+mod calque;
+mod catalogue;
 mod convert;
+mod cote;
 mod dessin;
 mod fond;
 mod moteur;
+mod ocr;
 mod outils;
 mod panneaux;
+mod pdf;
+mod pdfium;
 mod securite;
 
+use catalogue::{accepte, definition, depuis_nom, Depose, Groupe, Outil, OUTILS, P};
 use convert::{Genre, Info, Qualite};
 use dessin::*;
 use eframe::egui::{self, vec2, Align, Align2, Color32, Layout, Rect, Sense, Stroke, TextureHandle, Vec2};
@@ -16,74 +25,6 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Outil {
-    Accueil,
-    Convertir,
-    Fond,
-    Taille,
-    Couper,
-    Archives,
-    Securite,
-    Qr,
-    Mdp,
-    Empreintes,
-}
-
-pub struct DefOutil {
-    pub cle: Outil,
-    pub titre: &'static str,
-    pub sous: &'static str,
-    pub teinte: Color32,
-    pub encre: Color32,
-    pub glyphe: &'static str,
-    pub refus: &'static str,
-}
-
-const fn def(cle: Outil, titre: &'static str, sous: &'static str, teinte: Color32, encre: Color32, glyphe: &'static str, refus: &'static str) -> DefOutil {
-    DefOutil { cle, titre, sous, teinte, encre, glyphe, refus }
-}
-const fn rvb(r: u8, g: u8, b: u8) -> Color32 {
-    Color32::from_rgb(r, g, b)
-}
-pub const OUTILS: [DefOutil; 9] = [
-    def(Outil::Convertir, "Convertir", "Changer le format", rvb(0x2D, 0x6C, 0xDF), BLANC, "⇄", "Images, vidéos ou sons"),
-    def(Outil::Fond, "Enlever le fond", "Garder le sujet seul", rvb(0xD9, 0x48, 0x22), BLANC, "✂", "Images seulement"),
-    def(Outil::Taille, "Redimensionner", "Agrandir ou réduire", rvb(0x16, 0x86, 0x58), BLANC, "⤡", "Images ou vidéos"),
-    def(Outil::Couper, "Couper", "Garder un passage d'une vidéo ou d'un son", rvb(0x85, 0x3F, 0xC9), BLANC, "◫", "Vidéos ou sons"),
-    def(Outil::Archives, "Archives", "Extraire ou créer un zip", rvb(0xB7, 0x79, 0x0A), BLANC, "▤", ""),
-    def(Outil::Securite, "Sécurité", "Vérifier un dossier", rvb(0xC8, 0x2A, 0x4E), BLANC, "⛨", "Dossier seulement"),
-    def(Outil::Qr, "QR code", "Un lien, un texte ou un Wi-Fi à scanner", rvb(0x0B, 0x84, 0x91), BLANC, "▦", "N'utilise pas de fichier"),
-    def(Outil::Mdp, "Mots de passe", "En tirer un solide au hasard", rvb(0x4B, 0x51, 0x60), BLANC, "✱", "N'utilise pas de fichier"),
-    def(Outil::Empreintes, "Empreintes", "Vérifier qu'un fichier est le bon", rvb(0x7A, 0x5C, 0x3E), BLANC, "#", "Fichier seulement"),
-];
-
-pub struct Depose {
-    pub chemin: PathBuf,
-    dossier: bool,
-    fichier: bool,
-    zip: bool,
-    genre: Option<Genre>,
-}
-impl Depose {
-    fn nouveau(chemin: PathBuf) -> Self {
-        let (dossier, fichier) = (chemin.is_dir(), chemin.is_file());
-        Depose { dossier, fichier, zip: fichier && moteur::ext(&chemin) == "zip", genre: if fichier { convert::genre(&chemin) } else { None }, chemin }
-    }
-}
-pub fn accepte(o: Outil, d: &Depose) -> bool {
-    match o {
-        Outil::Convertir => d.zip || d.genre.is_some(),
-        Outil::Fond => d.genre == Some(Genre::Image),
-        Outil::Taille => matches!(d.genre, Some(Genre::Image | Genre::Video)),
-        Outil::Couper => matches!(d.genre, Some(Genre::Video | Genre::Son)) && moteur::ext(&d.chemin) != "gif",
-        Outil::Archives => d.dossier || d.fichier,
-        Outil::Securite => d.dossier,
-        Outil::Empreintes => d.fichier,
-        Outil::Qr | Outil::Mdp | Outil::Accueil => false,
-    }
-}
 
 pub struct Fichier {
     pub chemin: PathBuf,
@@ -101,16 +42,20 @@ pub enum Produit {
     Zip(PathBuf),
     Scan(securite::Resultat),
     Empreintes(PathBuf, outils::Empreintes),
+    Lot(Vec<PathBuf>),
+    Note(String),
+    Ecarts(PathBuf, PathBuf, Vec<pdf::Ecart>),
+    Trouvailles(String, Vec<pdf::Trouvaille>, Vec<String>),
 }
 pub type Tache = (String, Box<dyn FnOnce(&dyn Fn(f32)) -> Res<Produit> + Send>);
 
-struct ZipPret {
+pub struct ZipPret {
     zip: PathBuf,
     dest: PathBuf,
     rapport: Result<archives::Rapport, String>,
     vers: Outil,
 }
-enum Msg {
+pub enum Msg {
     Info(PathBuf, Info),
     Apercu(Cle, Option<egui::ColorImage>),
     Zip(ZipPret),
@@ -119,6 +64,9 @@ enum Msg {
     Erreur(String, String),
     Annule(Vec<Produit>),
     Modele(Result<(), String>),
+    PdfOuvert(PathBuf, Result<Vec<(f32, f32)>, String>),
+    PdfPage(atelier::ClePage, Option<egui::ColorImage>),
+    Suite(Box<dyn FnOnce(&mut App) + Send>),
 }
 
 pub struct Travail {
@@ -136,10 +84,11 @@ pub struct Bilan {
     pub montrer: Option<PathBuf>,
     pub voir_zip: Option<PathBuf>,
     pub recommencer: bool,
+    pub seul: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
-struct Cle {
+pub struct Cle {
     chemin: PathBuf,
     max: u32,
     pos: i64,
@@ -185,11 +134,17 @@ pub struct App {
     fenetre: Option<FenetreResultat>,
     apercus: HashMap<Cle, Apercu>,
     compteur: u64,
-    logo: TextureHandle,
     pub damier: TextureHandle,
     pub modele: Modele,
     pub qualite: Qualite,
     pub e: panneaux::Etats,
+    pub atelier: atelier::Atelier,
+    pub recents: cote::Recents,
+    pub onlyoffice: bureau::OnlyOffice,
+    pub cherche: String,
+    pub tout: bool,
+    pub animations: bool,
+    quitter: bool,
 }
 
 fn zip_temp() -> PathBuf {
@@ -202,8 +157,11 @@ impl App {
         polices(&ctx);
         theme(&ctx);
         let (tx, rx) = mpsc::channel();
-        let logo = image::load_from_memory(include_bytes!("../assets/icon256.png")).expect("logo intégré illisible").to_rgba8();
-        let logo = ctx.load_texture("logo", egui::ColorImage::from_rgba_unmultiplied([logo.width() as usize, logo.height() as usize], logo.as_raw()), egui::TextureOptions::LINEAR);
+        let animations = windows::UI::ViewManagement::UISettings::new().and_then(|u| u.AnimationsEnabled()).unwrap_or(true);
+        if !animations {
+            ctx.all_styles_mut(|s| s.animation_time = 0.0);
+        }
+        let demandes = atelier::rendeur(tx.clone(), ctx.clone());
         let mut app = App {
             damier: texture_damier(&ctx),
             ctx,
@@ -223,17 +181,23 @@ impl App {
             fenetre: None,
             apercus: HashMap::new(),
             compteur: 0,
-            logo,
             modele: Modele::Inconnu,
             qualite: Qualite::Normale,
             e: panneaux::Etats::default(),
+            atelier: atelier::Atelier::nouveau(demandes),
+            recents: cote::Recents::lire(),
+            onlyoffice: bureau::onlyoffice(),
+            cherche: String::new(),
+            tout: false,
+            animations,
+            quitter: false,
         };
         let mut vers = None;
         let mut chemins = Vec::new();
         let mut it = arguments.into_iter();
         while let Some(a) = it.next() {
             if a == "--outil" {
-                vers = it.next().and_then(|n| OUTILS.iter().find(|o| format!("{:?}", o.cle).to_lowercase() == n.to_lowercase()).map(|o| o.cle));
+                vers = it.next().and_then(|n| depuis_nom(&n));
             } else if Path::new(&a).exists() {
                 chemins.push(PathBuf::from(a));
             }
@@ -273,34 +237,70 @@ impl App {
         }
     }
 
-    fn deposer(&mut self, chemins: Vec<PathBuf>) {
-        match self.outil {
-            Outil::Accueil => self.deposer_accueil(chemins),
-            Outil::Securite => match chemins.iter().find(|p| p.is_dir()) {
-                Some(d) => self.choisir_dossier_scan(d.clone()),
-                None => self.toast("Glissez un dossier : l'analyse porte sur un dossier entier."),
-            },
-            Outil::Archives => self.recevoir_archives(chemins),
-            Outil::Empreintes => match chemins.iter().find(|p| p.is_file()) {
-                Some(f) => self.choisir_empreinte(f.clone()),
-                None => self.toast("Glissez un fichier : une empreinte se calcule sur un fichier."),
-            },
-            Outil::Qr | Outil::Mdp => self.toast("Cet outil n'utilise pas de fichier."),
-            _ => self.ajouter(chemins, None),
+    pub fn deposer(&mut self, chemins: Vec<PathBuf>) {
+        if chemins.is_empty() || self.occupe() {
+            return;
+        }
+        let nouveaux: Vec<Depose> = chemins.into_iter().map(Depose::nouveau).collect();
+        let outil = self.outil;
+        if !nouveaux.iter().any(|d| accepte(outil, d)) {
+            return self.deposer_accueil(nouveaux);
+        }
+        let (bons, refuses): (Vec<Depose>, Vec<Depose>) = nouveaux.into_iter().partition(|d| accepte(outil, d));
+        if !refuses.is_empty() {
+            let noms: Vec<String> = refuses.iter().take(3).map(|d| nom(&d.chemin)).collect();
+            self.toast(format!("Laissé de côté : {}", noms.join(", ")));
+        }
+        if matches!(outil, Outil::Securite | Outil::Empreintes) || (outil == Outil::Archives && bons.iter().all(|d| d.zip)) {
+            self.depot.clear();
+        }
+        self.poser(bons);
+        if !matches!(outil, Outil::Pdf(_)) {
+            self.alimenter(outil);
         }
     }
 
-    pub fn deposer_accueil(&mut self, chemins: Vec<PathBuf>) {
-        if self.occupe() {
-            return;
+    fn poser(&mut self, depot: Vec<Depose>) {
+        for d in depot {
+            if !self.depot.iter().any(|x| x.chemin == d.chemin) {
+                self.recents.fichier(d.chemin.clone());
+                if d.pdf {
+                    self.atelier.poser(vec![d.chemin.clone()]);
+                }
+                self.depot.push(d);
+            }
         }
-        let depot: Vec<Depose> = chemins.into_iter().map(Depose::nouveau).collect();
+    }
+
+    fn deposer_accueil(&mut self, depot: Vec<Depose>) {
         if !depot.iter().any(|d| OUTILS.iter().any(|o| accepte(o.cle, d))) {
-            self.toast("Aucun outil ne s'applique à ce que vous avez déposé.");
-            return;
+            return self.toast("Aucun outil ne s'applique à ce fichier.");
         }
-        self.depot = depot;
+        if self.fermer_fichiers() {
+            self.poser(depot);
+            self.accueil();
+        }
+    }
+
+    fn accueil(&mut self) {
         self.aller(Outil::Accueil);
+        if self.depot.iter().any(|d| d.pdf) {
+            self.ouvrir_outil(Outil::Pdf(P::Reorganiser));
+        }
+    }
+
+    pub fn fermer_fichiers(&mut self) -> bool {
+        if self.occupe() || (self.atelier.a_perdre() && !confirmer_perte()) {
+            return false;
+        }
+        self.depot.clear();
+        self.fichiers.clear();
+        self.resultats.clear();
+        self.atelier.vider();
+        (self.e.zip, self.e.scan, self.e.emp) = Default::default();
+        (self.bilan, self.tout) = (None, false);
+        self.cherche.clear();
+        true
     }
 
     pub fn choisir_medias(&mut self) -> Vec<PathBuf> {
@@ -308,26 +308,51 @@ impl App {
         rfd::FileDialog::new().set_title("Choisir des images, des vidéos, des sons ou un zip").add_filter("Médias et archives zip", &medias).add_filter("Tous les fichiers", &["*"]).pick_files().unwrap_or_default()
     }
 
+    pub fn choisir_pour(&mut self, outil: Outil) {
+        let images = || convert::IMAGES.iter().chain(&convert::IMAGES_LUES).chain(&bureau::DOCUMENTS).copied();
+        let (quoi, formats): (&str, Vec<&str>) = match outil {
+            Outil::Pdf(P::Creer) => ("Documents et images", images().collect()),
+            Outil::Pdf(P::Fusionner) => ("PDF, documents et images", images().chain(["pdf"]).collect()),
+            Outil::Pdf(_) => ("PDF", vec!["pdf"]),
+            _ => ("Tous les fichiers", vec!["*"]),
+        };
+        let choisis = rfd::FileDialog::new().set_title("Quels fichiers poser sur la table ?").add_filter(quoi, &formats).pick_files().unwrap_or_default();
+        self.deposer(choisis);
+    }
+
     pub fn ouvrir_outil(&mut self, cle: Outil) {
-        let lot: Vec<PathBuf> = self.depot.iter().filter(|d| accepte(cle, d)).map(|d| d.chemin.clone()).collect();
-        if !self.depot.is_empty() && lot.is_empty() {
-            let raison = OUTILS.iter().find(|o| o.cle == cle).map_or("", |o| o.refus);
-            self.toast(format!("{raison} : déposez autre chose ou effacez le dépôt."));
-            return;
-        }
         if self.occupe() {
             return;
         }
-        self.depot.clear();
-        match (lot.first().cloned(), cle) {
-            (None, _) => self.aller(cle),
-            (Some(d), Outil::Securite) => self.choisir_dossier_scan(d),
-            (Some(_), Outil::Archives) => self.recevoir_archives(lot),
-            (Some(f), Outil::Empreintes) => {
-                self.aller(cle);
-                self.choisir_empreinte(f);
+        let seul = definition(cle).is_some_and(|d| d.groupe == Groupe::Seul);
+        let utile = self.depot.iter().any(|d| accepte(cle, d));
+        if !seul && !utile && !self.depot.is_empty() && !self.fermer_fichiers() {
+            return;
+        }
+        if let Outil::Pdf(p) = cle {
+            if !self.quitter_rangement(p) {
+                return;
             }
-            _ => self.ajouter(lot, Some(cle)),
+        }
+        self.recents.outil(cle);
+        if utile {
+            self.alimenter(cle);
+        } else {
+            self.aller(cle);
+        }
+    }
+
+    fn alimenter(&mut self, cle: Outil) {
+        let lot: Vec<PathBuf> = self.depot.iter().filter(|d| accepte(cle, d)).map(|d| d.chemin.clone()).collect();
+        match cle {
+            Outil::Securite => self.choisir_dossier_scan(lot[0].clone()),
+            Outil::Archives => self.recevoir_archives(lot),
+            Outil::Empreintes => {
+                self.aller(cle);
+                self.choisir_empreinte(lot[0].clone());
+            }
+            Outil::Convertir | Outil::Fond | Outil::Taille | Outil::Couper => self.ajouter(lot, Some(cle)),
+            _ => self.aller(cle),
         }
     }
 
@@ -338,7 +363,11 @@ impl App {
         let vers = vers.unwrap_or(if self.outil == Outil::Accueil { Outil::Convertir } else { self.outil });
         let (zips, reste): (Vec<PathBuf>, Vec<PathBuf>) = chemins.into_iter().partition(|p| moteur::ext(p) == "zip" && p.is_file());
         for z in &zips {
-            self.ouvrir_zip_medias(z.clone(), vers);
+            if self.fichiers.iter().any(|f| self.origine_zip.get(&f.chemin) == Some(z)) {
+                self.aller(vers);
+            } else {
+                self.ouvrir_zip_medias(z.clone(), vers);
+            }
         }
         if !zips.is_empty() && reste.is_empty() {
             return;
@@ -440,13 +469,13 @@ impl App {
     pub fn retirer(&mut self, chemin: &Path) {
         if !self.occupe() {
             self.fichiers.retain(|f| f.chemin != chemin);
+            self.depot.retain(|d| d.chemin != chemin);
         }
     }
     pub fn vider(&mut self) {
-        if !self.occupe() {
-            self.fichiers.clear();
-            self.resultats.clear();
-            self.bilan = None;
+        let outil = self.outil;
+        if self.fermer_fichiers() {
+            self.aller(outil);
         }
     }
 
@@ -553,6 +582,12 @@ impl App {
                         Err(e) => Modele::Echec(e),
                     }
                 }
+                Msg::PdfOuvert(p, r) => self.atelier.ouvert(p, r),
+                Msg::PdfPage(cle, image) => {
+                    let tex = image.map(|i| self.ctx.load_texture("page", i, egui::TextureOptions::LINEAR));
+                    self.atelier.page_prete(cle, tex);
+                }
+                Msg::Suite(f) => f(self),
             }
         }
         if self.travail.is_none() {
@@ -570,6 +605,7 @@ impl App {
     fn fini(&mut self, produits: Vec<Produit>) {
         self.repos();
         let faits = fichiers_de(&produits);
+        let mut notes = Vec::new();
         for p in produits {
             match p {
                 Produit::Extraction(r) => {
@@ -601,8 +637,14 @@ impl App {
                     self.toast("Analyse terminée");
                 }
                 Produit::Empreintes(p, e) => self.e.emp.resultat = Some((p, e)),
-                Produit::Fichier(_) | Produit::Rien => {}
+                Produit::Note(n) => notes.push(n),
+                Produit::Ecarts(a, b, e) => self.atelier.ecarts = Some((a, b, e)),
+                Produit::Trouvailles(mots, t, i) => self.atelier.trouvailles = Some((mots, t, i)),
+                Produit::Fichier(_) | Produit::Lot(_) | Produit::Rien => {}
             }
+        }
+        if matches!(self.outil, Outil::Pdf(_) | Outil::PageWeb) {
+            return self.fini_pdf(faits, notes);
         }
         let Some(premier) = faits.first().cloned() else { return };
         let (n, total) = (faits.len(), faits.iter().filter_map(|p| p.metadata().ok()).map(|m| m.len()).sum::<u64>());
@@ -618,6 +660,29 @@ impl App {
         let sonde = |p: &Path| convert::genre(p).map(|g| convert::sonder(p, g)).unwrap_or_default();
         self.fenetre = Some(FenetreResultat { i0: source.as_deref().map(sonde).unwrap_or_default(), i1: sonde(&premier), source, produits: faits.clone(), total, x: 0.5 });
         self.resultats = faits;
+    }
+
+    fn fini_pdf(&mut self, faits: Vec<PathBuf>, notes: Vec<String>) {
+        let Some(premier) = faits.first().cloned() else {
+            if let Some(n) = notes.into_iter().next() {
+                self.bilan = Some(Bilan { titre: "Aucun fichier écrit".into(), detail: n, ..Default::default() });
+            }
+            return;
+        };
+        self.atelier.enregistre();
+        let somme = |v: &[PathBuf]| v.iter().filter_map(|p| p.metadata().ok()).map(|m| m.len()).sum::<u64>();
+        let (n, apres) = (faits.len(), somme(&faits));
+        let mut detail = match n {
+            1 => format!("{}, {}", nom(&premier), poids(apres)),
+            _ => format!("{n} fichiers, {}, dans « {} »", poids(apres), premier.parent().map(nom).unwrap_or_default()),
+        };
+        if self.outil == Outil::Pdf(P::Compresser) && notes.is_empty() {
+            let avant = somme(&self.sources).max(1);
+            detail += &format!(" au lieu de {} (−{:.0} %)", poids(avant), 100.0 - apres as f64 * 100.0 / avant as f64);
+        } else if !notes.is_empty() {
+            detail += &format!(". {} déjà au plus léger", notes.len());
+        }
+        self.bilan = Some(Bilan { titre: "Enregistré".into(), detail, montrer: Some(premier), seul: n == 1, ..Default::default() });
     }
 
     pub fn progression(&mut self, ui: &mut egui::Ui) {
@@ -664,54 +729,97 @@ impl App {
     }
 
     fn barre_haut(&mut self, root: &mut egui::Ui) {
-        let cadre = egui::Frame::new().fill(CARD).inner_margin(egui::Margin::symmetric(22, 14));
-        egui::Panel::top("haut").frame(cadre).show(root, |ui| {
-            ui.horizontal(|ui| {
-                let logo = ui.add(egui::Image::new(&self.logo).fit_to_exact_size(Vec2::splat(34.0)).sense(Sense::click()));
-                let mot = ui.add(egui::Label::new(titre("Workbench", 20.0)).sense(Sense::click()));
-                let mut accueil = logo.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() | mot.on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
-                if self.outil != Outil::Accueil {
-                    ui.add_space(10.0);
-                    accueil |= bouton(ui, "Tous les outils", Bouton::Normal, true, false).clicked();
-                }
-                if accueil {
-                    self.aller(Outil::Accueil);
-                }
-                ui.add_space(14.0);
-                egui::Frame::new().fill(SOFT).stroke(Stroke::new(1.0, SOFT_LINE)).corner_radius(8).inner_margin(egui::Margin::symmetric(9, 5)).show(ui, |ui| {
-                    let premier = self.fichiers.first();
-                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
-                    ui.painter().rect_filled(rect, 5, premier.map_or(ACCENT_PALE, |f| panneaux::teinte(f.genre)));
-                    match premier {
-                        None => {
-                            ui.label(dessin::t("Aucun fichier", 14.0, TXT));
-                        }
-                        Some(f) => {
-                            let suite = if self.fichiers.len() > 1 { format!("  +{}", self.fichiers.len() - 1) } else { String::new() };
-                            let n: String = nom(&f.chemin).chars().take(38).collect();
-                            ui.label(dessin::t(format!("{n}{suite}"), 14.0, TXT));
-                            let dim = match &f.info {
-                                Some(Info { l: Some(l), h: Some(h), .. }) => format!("{l} × {h}"),
-                                Some(Info { duree: Some(d), .. }) => moteur::minutage(*d),
-                                _ => poids(f.taille),
-                            };
-                            ui.label(mono(dim, 11.5, MUTED));
-                        }
-                    }
-                    ui.add_space(4.0);
-                });
+        let cadre = egui::Frame::new().fill(NUIT).inner_margin(egui::Margin::symmetric(22, 0));
+        egui::Panel::top("haut").exact_size(60.0).show_separator_line(false).frame(cadre).show(root, |ui| {
+            sombre(ui);
+            let (mut accueil, mut ouvrir, mut fermer) = (false, false, false);
+            ui.horizontal_centered(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.add_enabled_ui(!self.resultats.is_empty() && self.travail.is_none(), |ui| {
-                        if bouton(ui, "Exporter", Bouton::Primaire, true, false).on_hover_text("Copier le résultat ailleurs").clicked() {
-                            self.exporter();
-                        }
-                    });
+                    let n = self.depot.len();
+                    if n > 0 {
+                        fermer = bouton(ui, if n > 1 { "Fermer les fichiers" } else { "Fermer le fichier" }, Bouton::Sombre, true, false).clicked();
+                    }
+                    ouvrir = bouton(ui, if n > 0 { "Ajouter" } else { "Ouvrir" }, Bouton::Sombre, true, false).clicked();
+                    if !self.resultats.is_empty() && self.travail.is_none() && !matches!(self.outil, Outil::Pdf(_)) && bouton(ui, "Exporter", Bouton::Sombre, true, false).on_hover_text("Copier le résultat ailleurs").clicked() {
+                        self.exporter();
+                    }
                     if let Some((message, _)) = &self.toast {
                         ui.add_space(6.0);
-                        ui.add(egui::Label::new(dessin::t(message, 13.0, MUTED)).truncate());
+                        ui.add(egui::Label::new(dessin::t(message, 13.5, CRAIE)).truncate());
+                        ui.add_space(6.0);
                     }
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        let mot = ui.add(egui::Button::new(gras("Workbench", 17.0, CRAIE)).frame(false)).on_hover_cursor(egui::CursorIcon::PointingHand);
+                        if mot.has_focus() {
+                            ui.painter().rect_stroke(mot.rect.expand(4.0), 6, Stroke::new(2.0, CRAIE), egui::StrokeKind::Outside);
+                        }
+                        accueil = mot.on_hover_text("Revenir au début").clicked();
+                        if let Some(d) = self.depot.first() {
+                            ui.add_space(14.0);
+                            let quoi = if n > 1 { format!("{} et {} autre{}", nom(&d.chemin), n - 1, pluriel(n - 1)) } else { nom(&d.chemin) };
+                            let mut mise = egui::text::LayoutJob::default();
+                            mise.append(&quoi, 0.0, egui::TextFormat::simple(police_gras(14.5), CRAIE));
+                            mise.append(&format!(", {}", self.resume_fichiers()), 0.0, egui::TextFormat::simple(egui::FontId::proportional(14.5), CRAIE2));
+                            ui.add(egui::Label::new(mise).truncate());
+                        }
+                    });
                 });
             });
+            if ouvrir {
+                let outil = self.outil;
+                self.choisir_pour(outil);
+            }
+            if fermer && self.fermer_fichiers() {
+                self.aller(Outil::Accueil);
+            }
+            if accueil {
+                self.accueil();
+            }
+        });
+    }
+
+    fn p_accueil(&mut self, ui: &mut egui::Ui) {
+        if self.depot.is_empty() {
+            let w = ((ui.available_width() - 520.0) / 2.0).max(0.0);
+            let choisir = ui.horizontal_top(|ui| {
+                ui.add_space(w);
+                ui.vertical(|ui| zone_depot(ui, "Posez un fichier\nsur la table", "PDF, image, vidéo, son, document Word ou Excel, dossier. Seuls les outils utiles à ce fichier s'afficheront à droite.", "Choisir un fichier")).inner
+            })
+            .inner;
+            if choisir {
+                self.choisir_pour(Outil::Accueil);
+            }
+            return;
+        }
+        ui.label(dessin::t("Choisissez un outil à droite.", 15.0, MUTED));
+        ui.add_space(10.0);
+        let seul = self.depot.len() == 1;
+        let boite = if seul { vec2(ui.available_width().min(760.0), (ui.available_height() - 70.0).max(240.0)) } else { vec2(212.0, 212.0) };
+        let lot: Vec<(PathBuf, &str, bool, &str)> = self.depot.iter().map(|d| (d.chemin.clone(), d.icone(), matches!(d.genre, Some(Genre::Image | Genre::Video)), d.nature())).collect();
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(26.0, 18.0);
+            for (chemin, dessin_, visible, nature) in lot {
+                let tex = if visible { self.apercu(&chemin, if seul { 1200 } else { 500 }, None) } else { None };
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 6.0;
+                    let place = match &tex {
+                        Some(t) => caler(t.size_vec2(), boite),
+                        None => vec2(212.0, 212.0),
+                    };
+                    let (rect, _) = ui.allocate_exact_size(if seul { place } else { boite }, Sense::hover());
+                    let r = Rect::from_center_size(rect.center(), place);
+                    match &tex {
+                        Some(t) => image_sur_damier(ui, &self.damier, t, r),
+                        None => {
+                            ui.painter().rect(r, 10, CARD, Stroke::new(1.0, SOFT_LINE), egui::StrokeKind::Inside);
+                            picto(ui.painter(), Rect::from_center_size(r.center(), Vec2::splat(56.0)), dessin_, MUTED);
+                        }
+                    }
+                    ui.set_max_width(if seul { 760.0 } else { 212.0 });
+                    ui.add(egui::Label::new(gras(nom(&chemin), 14.0, TXT)).truncate());
+                    ui.label(dessin::t(chemin.metadata().ok().filter(|m| m.is_file()).map_or(nature.to_string(), |m| format!("{nature}, {}", poids(m.len()))), 13.0, MUTED));
+                });
+            }
         });
     }
 
@@ -830,7 +938,19 @@ impl App {
 }
 
 fn fichiers_de(produits: &[Produit]) -> Vec<PathBuf> {
-    produits.iter().filter_map(|p| if let Produit::Fichier(f) = p { Some(f.clone()) } else { None }).collect()
+    produits
+        .iter()
+        .flat_map(|p| match p {
+            Produit::Fichier(f) => vec![f.clone()],
+            Produit::Lot(v) => v.clone(),
+            _ => vec![],
+        })
+        .collect()
+}
+
+fn confirmer_perte() -> bool {
+    let reponse = rfd::MessageDialog::new().set_title("Modifications non enregistrées").set_description("Les changements faits sur ce PDF ne sont pas enregistrés.\nFermer quand même ?").set_buttons(rfd::MessageButtons::YesNo).show();
+    reponse == rfd::MessageDialogResult::Yes
 }
 
 impl eframe::App for App {
@@ -842,6 +962,15 @@ impl eframe::App for App {
             self.fenetre = None;
             self.deposer(deposes);
         }
+        if ctx.input(|i| i.events.contains(&egui::Event::WindowFocused(true))) {
+            self.onlyoffice = bureau::onlyoffice();
+        }
+        if ctx.input(|i| i.viewport().close_requested()) && !self.quitter && self.atelier.a_perdre() {
+            self.quitter = confirmer_perte();
+            if !self.quitter {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            }
+        }
         if self.toast.as_ref().is_some_and(|(_, fin)| temps > *fin) {
             self.toast = None;
         } else if self.toast.as_ref().is_some_and(|(_, fin)| *fin < f64::MAX) {
@@ -849,22 +978,33 @@ impl eframe::App for App {
         }
 
         self.barre_haut(root);
-        let marge = egui::Frame::new().fill(BG).inner_margin(egui::Margin { left: 20, right: 20, top: 16, bottom: 16 });
-        egui::CentralPanel::default().frame(marge).show(root, |ui| {
+        let large = if root.available_width() < 1200.0 { 300.0 } else { 356.0 };
+        let nuit = egui::Frame::new().fill(NUIT);
+        egui::Panel::right("outils").exact_size(large).resizable(false).show_separator_line(false).frame(nuit.inner_margin(egui::Margin { left: 18, right: 14, top: 6, bottom: 12 })).show(root, |ui| {
+            ui.add_enabled_ui(self.fenetre.is_none(), |ui| {
+                egui::Panel::bottom("onlyoffice").show_separator_line(false).frame(nuit.inner_margin(egui::Margin { left: 8, right: 0, top: 10, bottom: 0 })).show(ui, |ui| self.pied_onlyoffice(ui));
+                egui::CentralPanel::default().frame(nuit).show(ui, |ui| self.colonne_outils(ui));
+            });
+        });
+        egui::CentralPanel::default().frame(nuit).show(root, |ui| {
             let zone = ui.max_rect();
-            egui::Frame::new().fill(CARD).stroke(Stroke::new(1.0, LINE)).show(ui, |ui| {
+            ui.painter().rect_filled(zone, egui::CornerRadius { ne: 14, ..Default::default() }, BG);
+            if let Outil::Pdf(p) = self.outil {
+                self.p_pdf(ui, p);
+            } else {
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                    egui::Frame::new().inner_margin(egui::Margin { left: 30, right: 30, top: 26, bottom: 24 }).show(ui, |ui| {
+                    egui::Frame::new().inner_margin(egui::Margin { left: 44, right: 30, top: 26, bottom: 24 }).show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        ui.add_enabled_ui(self.fenetre.is_none(), |ui| self.panneau(ui));
+                        ui.add_enabled_ui(self.fenetre.is_none(), |ui| if self.outil == Outil::Accueil { self.p_accueil(ui) } else { self.panneau(ui) });
                     });
                 });
-            });
+            }
+            coin_de_table(ui.painter(), zone.right_top());
             if survol {
                 let p = ui.painter();
-                p.rect_filled(zone, 0, ACCENT_PALE.gamma_multiply(0.85));
+                p.rect_filled(zone, egui::CornerRadius { ne: 14, ..Default::default() }, ACCENT_PALE.gamma_multiply(0.9));
                 pointilles(ui, zone.shrink(8.0), Stroke::new(2.0, ACCENT), 9.0, 6.0);
-                p.text(zone.center(), Align2::CENTER_CENTER, "Déposez ici", police_gras(24.0), ACCENT_DARK);
+                p.text(zone.center(), Align2::CENTER_CENTER, "Posez ici", police_gras(24.0), ACCENT_DARK);
             }
         });
         self.fenetre_resultat(&ctx);
@@ -924,6 +1064,18 @@ fn smoke() {
         l.push(format!("sécurité : {} fichier(s), defender = {:?} {}", r.nb_fichiers, r.defender, r.detail).trim().to_string());
         let e = outils::empreintes(&src, &rien)?;
         l.push(format!("empreintes : ok ({}…)", &e.sha256[..12]));
+        if !pdfium::dossier().starts_with(ici.parent().unwrap()) {
+            return Err("moteur PDF embarqué absent".into());
+        }
+        let (un, deux, clos) = (d.join("un.pdf"), d.join("deux.pdf"), d.join("clos.pdf"));
+        pdf::images_en_pdf(&[src.clone(), jpg.clone()], true, &un, &rien)?;
+        pdf::fusionner(&[un.clone(), un.clone()], true, &deux, &rien)?;
+        pdf::proteger(&deux, &pdf::Protection { mdp: "essai".into(), imprimer: true, copier: true, modifier: true }, &clos)?;
+        let pages = pdfium::Doc::ouvrir(&clos, "essai")?.tailles.len();
+        if pages != 4 || pdfium::Doc::ouvrir(&clos, "").is_ok() {
+            return Err(format!("PDF : {pages} page(s) au lieu de 4, ou protection sans effet").into());
+        }
+        l.push("PDF : ok (création, fusion, mot de passe, lecture)".into());
         Ok(l)
     };
     let texte = match essai() {
@@ -943,7 +1095,7 @@ fn main() -> eframe::Result {
         smoke();
         return Ok(());
     }
-    let mut viewport = egui::ViewportBuilder::default().with_inner_size([1280.0, 820.0]).with_min_inner_size([1000.0, 640.0]).with_title("Workbench").with_drag_and_drop(true);
+    let mut viewport = egui::ViewportBuilder::default().with_inner_size([1360.0, 860.0]).with_min_inner_size([1100.0, 680.0]).with_title("Workbench").with_drag_and_drop(true);
     if let Ok(img) = image::load_from_memory(include_bytes!("../assets/icon256.png")) {
         let rgba = img.to_rgba8();
         viewport = viewport.with_icon(egui::IconData { width: rgba.width(), height: rgba.height(), rgba: rgba.into_raw() });
