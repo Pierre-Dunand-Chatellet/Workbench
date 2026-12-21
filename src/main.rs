@@ -803,7 +803,7 @@ impl App {
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 6.0;
                     let place = match &tex {
-                        Some(t) => caler(t.size_vec2(), boite),
+                        Some(t) => caler(t.resolution_vec2(), boite),
                         None => vec2(212.0, 212.0),
                     };
                     let (rect, _) = ui.allocate_exact_size(if seul { place } else { boite }, Sense::hover());
@@ -851,7 +851,7 @@ impl App {
     }
 
     fn comparateur(&self, ui: &mut egui::Ui, avant: &TextureHandle, apres: &TextureHandle, x: &mut f32, etiquettes: (&str, &str)) {
-        let taille = caler(apres.size_vec2(), vec2(560.0, 340.0));
+        let taille = caler(apres.resolution_vec2(), vec2(560.0, 340.0));
         let (rect, r) = ui.allocate_exact_size(taille, Sense::click_and_drag());
         if let Some(p) = r.interact_pointer_pos() {
             *x = ((p.x - rect.left()) / rect.width()).clamp(0.0, 1.0);
@@ -898,7 +898,7 @@ impl App {
             match (&avant, &apres) {
                 (Some(a), Some(b)) => self.comparateur(ui, a, b, &mut f.x, (&format!("avant{}", px(&f.i0)), &format!("après{}", px(&f.i1)))),
                 (None, Some(b)) => {
-                    let (rect, _) = ui.allocate_exact_size(caler(b.size_vec2(), vec2(560.0, 340.0)), Sense::hover());
+                    let (rect, _) = ui.allocate_exact_size(caler(b.resolution_vec2(), vec2(560.0, 340.0)), Sense::hover());
                     image_sur_damier(ui, &self.damier, b, rect);
                 }
                 _ => {}

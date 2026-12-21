@@ -2293,7 +2293,7 @@ impl App {
                     let taille = caler(vec2(pdf::A4.0, pdf::A4.1) * 2.0, vec2(large - liste - 40.0, haut - 16.0));
                     let (rect, _) = ui.allocate_exact_size(taille, Sense::hover());
                     let tex = self.atelier.page(ui, &tr.fichier, tr.page, rect.width());
-                    let vrai = tex.as_ref().map_or(rect, |t| Rect::from_min_size(rect.min, caler(t.size_vec2() * 4.0, rect.size())));
+                    let vrai = tex.as_ref().map_or(rect, |t| Rect::from_min_size(rect.min, caler(t.resolution_vec2() * 4.0, rect.size())));
                     poser_page(ui.painter(), tex.as_ref(), vrai, 0);
                 }
             });

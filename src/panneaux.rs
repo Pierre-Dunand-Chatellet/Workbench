@@ -292,7 +292,7 @@ impl App {
         carte(ui, SOFT, SOFT_LINE, |ui| {
             ui.vertical_centered(|ui| match tex {
                 Some(tex) => {
-                    let (rect, _) = ui.allocate_exact_size(caler(tex.size_vec2(), vec2(ui.available_width(), hauteur)), Sense::hover());
+                    let (rect, _) = ui.allocate_exact_size(caler(tex.resolution_vec2(), vec2(ui.available_width(), hauteur)), Sense::hover());
                     image_sur_damier(ui, &damier, &tex, rect);
                     if !legende.is_empty() {
                         ui.label(t(legende, 12.5, MUTED));
@@ -648,7 +648,7 @@ impl App {
                                 ui.vertical_centered(|ui| {
                                     match tex {
                                         Some(tex) => {
-                                            let (rect, _) = ui.allocate_exact_size(caler(tex.size_vec2(), vec2(ui.available_width(), 220.0)), Sense::hover());
+                                            let (rect, _) = ui.allocate_exact_size(caler(tex.resolution_vec2(), vec2(ui.available_width(), 220.0)), Sense::hover());
                                             image_sur_damier(ui, &damier, &tex, rect);
                                         }
                                         None => {
